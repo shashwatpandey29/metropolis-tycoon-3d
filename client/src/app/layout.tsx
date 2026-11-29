@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Cinzel, Inter, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 
@@ -21,10 +21,22 @@ const jetbrainsMono = JetBrains_Mono({
   display: 'swap',
 });
 
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: '#091210',
+};
+
 export const metadata: Metadata = {
   title: 'METROPOLIS TYCOON 3D — Multiplayer Collector Tabletop',
   description:
-    'Real-time authoritative online multiplayer 3D Monopoly tabletop built with Next.js, React Three Fiber, Rapier Physics, and Socket.io.',
+    'Real-time authoritative online multiplayer 3D Monopoly tabletop for friends on desktop and mobile.',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'Metropolis 3D',
+  },
 };
 
 export default function RootLayout({

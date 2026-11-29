@@ -156,7 +156,7 @@ export function TitleDeedModal() {
       ref={dialogRef}
       {...({ closedby: 'any' } as Record<string, string>)}
       aria-labelledby={titleId}
-      className="mt-dialog m-auto w-[min(92vw,400px)] rounded-2xl border border-amber-400/40 bg-[#101916] p-0 text-amber-50 shadow-2xl"
+      className="mt-dialog m-auto max-h-[88dvh] w-[min(94vw,400px)] overflow-y-auto overscroll-contain rounded-2xl border border-amber-400/40 bg-[#101916] p-0 text-amber-50 shadow-2xl"
     >
       {tile && (
         <div className="flex flex-col overflow-hidden rounded-2xl">

@@ -70,7 +70,7 @@ export function AuctionOverlay() {
       ref={dialogRef}
       {...({ closedby: 'none' } as Record<string, string>)}
       aria-labelledby={titleId}
-      className="mt-dialog m-auto w-[min(94vw,490px)] rounded-2xl border-2 border-amber-400/55 bg-gradient-to-b from-[#17241f] to-[#0b1310] p-0 text-amber-50 shadow-2xl"
+      className="mt-dialog m-auto max-h-[90dvh] w-[min(94vw,490px)] overflow-y-auto overscroll-contain rounded-2xl border-2 border-amber-400/55 bg-gradient-to-b from-[#17241f] to-[#0b1310] p-0 text-amber-50 shadow-2xl"
     >
       {auction && tile && (
         <div className="flex flex-col overflow-hidden rounded-2xl">
@@ -207,7 +207,7 @@ export function AuctionOverlay() {
                       value={customBid}
                       onChange={(e) => setCustomBid(e.target.value)}
                       placeholder={`Custom ($${baseBid + 10}+)`}
-                      className="w-full rounded-xl border border-white/15 bg-black/45 px-3 py-2 font-mono text-xs text-white placeholder-white/35 focus:border-amber-400 focus:outline-none disabled:opacity-40"
+                      className="w-full rounded-xl border border-white/15 bg-black/45 px-3 py-2 font-mono text-base text-white placeholder-white/35 focus:border-amber-400 focus:outline-none disabled:opacity-40 sm:text-xs"
                     />
                     <button
                       type="submit"

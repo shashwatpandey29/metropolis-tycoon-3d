@@ -6,16 +6,35 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useGameStore } from '../../network/useGameStore';
-import { tokenWorldPositions } from './boardGeometry';
+import { FRAME_OUTER, tokenWorldPositions } from './boardGeometry';
 
-const OVERVIEW_POS = new THREE.Vector3(0, 12.6, 12.6);
-const OVERVIEW_TARGET = new THREE.Vector3(0, 0, 0.25);
-const DICE_FOCUS_POS = new THREE.Vector3(0, 9.2, 7.6);
-const DICE_FOCUS_TARGET = new THREE.Vector3(0, 0.2, 0);
+const DESKTOP_OVERVIEW_POS = new THREE.Vector3(0, 12.6, 12.6);
+const DESKTOP_OVERVIEW_TARGET = new THREE.Vector3(0, 0, 0.25);
+
+const TAN_HALF_FOV = Math.tan(THREE.MathUtils.degToRad(40 / 2)); // ~0.36397
+const BOARD_HALF_WITH_MARGIN = FRAME_OUTER / 2 + 0.55; // 7.7 units
+
+/**
+ * Computes exact portrait overview camera coordinates so the entire 14.3-unit
+ * mahogany frame (including GO and Jail front corners) fits cleanly edge-to-edge
+ * at any mobile portrait aspect ratio.
+ */
+function computePortraitOverview(aspect: number): { pos: THREE.Vector3; dist: number } {
+  const safeAspect = Math.max(aspect, 0.38);
+  const tanHalfH = TAN_HALF_FOV * safeAspect;
+  // Steep 68° elevation angle minimizes foreshortening & maximizes tile legibility on phones
+  const elevY = 0.927;
+  const elevZ = 0.375;
+  const dist = BOARD_HALF_WITH_MARGIN / tanHalfH + 3.2;
+  return {
+    pos: new THREE.Vector3(0, dist * elevY, dist * elevZ),
+    dist,
+  };
+}
 
 export function CameraRig() {
   const controlsRef = useRef<OrbitControlsImpl>(null);
-  const { camera } = useThree();
+  const { camera, size } = useThree();
 
   const cameraMode = useGameStore((s) => s.cameraMode);
   const setCameraMode = useGameStore((s) => s.setCameraMode);
@@ -23,9 +42,25 @@ export function CameraRig() {
   const lastRollId = useGameStore((s) => s.gameState?.lastRoll?.rollId ?? null);
   const diceSettledRollId = useGameStore((s) => s.diceSettledRollId);
 
-  const desiredPos = useRef(OVERVIEW_POS.clone());
-  const desiredTarget = useRef(OVERVIEW_TARGET.clone());
+  const desiredPos = useRef(DESKTOP_OVERVIEW_POS.clone());
+  const desiredTarget = useRef(DESKTOP_OVERVIEW_TARGET.clone());
   const userDraggingRef = useRef(false);
+
+  const aspect = size.height > 0 ? size.width / size.height : 1.6;
+  const isPortrait = aspect < 0.95;
+  const portraitFit = computePortraitOverview(aspect);
+
+  // Immediately snap initial camera cleanly on portrait phones
+  useEffect(() => {
+    if (cameraMode === 'overview') {
+      if (isPortrait) {
+        camera.position.copy(portraitFit.pos);
+      } else {
+        camera.position.copy(DESKTOP_OVERVIEW_POS);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isPortrait, size.width, size.height]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -47,31 +82,41 @@ export function CameraRig() {
     }
 
     const delta = Math.min(rawDelta, 0.05);
-    const damp = 1 - Math.exp(-4.2 * delta);
+    const damp = 1 - Math.exp(-4.6 * delta);
     const diceRolling = Boolean(lastRollId && diceSettledRollId !== lastRollId);
 
     if (cameraMode === 'overview') {
-      desiredPos.current.copy(OVERVIEW_POS);
-      desiredTarget.current.copy(OVERVIEW_TARGET);
+      if (isPortrait) {
+        desiredPos.current.copy(portraitFit.pos);
+        desiredTarget.current.set(0, 0, 0.25);
+      } else {
+        desiredPos.current.copy(DESKTOP_OVERVIEW_POS);
+        desiredTarget.current.copy(DESKTOP_OVERVIEW_TARGET);
+      }
     } else if (cameraMode === 'follow') {
       if (diceRolling) {
-        desiredPos.current.copy(DICE_FOCUS_POS);
-        desiredTarget.current.copy(DICE_FOCUS_TARGET);
+        const diceScale = isPortrait ? 1.5 : 1;
+        desiredPos.current.set(0, 9.8 * diceScale, 7.2 * diceScale);
+        desiredTarget.current.set(0, 0.2, 0);
       } else {
         const tokenPos = activePlayerId ? tokenWorldPositions.get(activePlayerId) : null;
         if (tokenPos) {
           const dir = new THREE.Vector3(tokenPos.x, 0, tokenPos.z);
           if (dir.lengthSq() < 0.01) dir.set(0, 0, 1);
           dir.normalize();
+          const chaseScale = isPortrait ? 1.45 : 1;
           desiredTarget.current.set(tokenPos.x * 0.72, 0.2, tokenPos.z * 0.72);
           desiredPos.current.set(
-            tokenPos.x + dir.x * 4.8,
-            6.2,
-            tokenPos.z + dir.z * 4.8
+            tokenPos.x + dir.x * 4.8 * chaseScale,
+            6.8 * chaseScale,
+            tokenPos.z + dir.z * 4.8 * chaseScale
           );
+        } else if (isPortrait) {
+          desiredPos.current.copy(portraitFit.pos);
+          desiredTarget.current.set(0, 0, 0.25);
         } else {
-          desiredPos.current.copy(OVERVIEW_POS);
-          desiredTarget.current.copy(OVERVIEW_TARGET);
+          desiredPos.current.copy(DESKTOP_OVERVIEW_POS);
+          desiredTarget.current.copy(DESKTOP_OVERVIEW_TARGET);
         }
       }
     }
@@ -86,11 +131,17 @@ export function CameraRig() {
       ref={controlsRef}
       makeDefault
       enableDamping
-      dampingFactor={0.075}
-      minDistance={6.2}
-      maxDistance={23.5}
-      minPolarAngle={0.2}
+      dampingFactor={0.08}
+      rotateSpeed={isPortrait ? 0.72 : 0.9}
+      zoomSpeed={0.95}
+      minDistance={isPortrait ? 7.5 : 6.2}
+      maxDistance={isPortrait ? Math.max(66, portraitFit.dist + 14) : 24.5}
+      minPolarAngle={0.12}
       maxPolarAngle={Math.PI / 2.22}
+      touches={{
+        ONE: THREE.TOUCH.ROTATE,
+        TWO: THREE.TOUCH.DOLLY_PAN,
+      }}
       onStart={() => {
         userDraggingRef.current = true;
         if (cameraMode === 'overview') {

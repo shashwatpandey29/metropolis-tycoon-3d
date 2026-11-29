@@ -45,8 +45,8 @@ export function ChatLog() {
   return (
     <aside
       aria-label="Live Room Chat and Transaction Feed"
-      className={`pointer-events-auto fixed top-16 right-3 bottom-20 z-20 flex w-[min(92vw,340px)] flex-col overflow-hidden rounded-2xl border border-amber-400/30 bg-[#0c1613]/94 text-amber-50 shadow-2xl backdrop-blur-lg transition-transform duration-200 ${
-        chatOpen ? 'translate-x-0' : 'pointer-events-none translate-x-[115%]'
+      className={`pointer-events-auto fixed inset-x-2.5 top-14 bottom-20 z-20 flex flex-col overflow-hidden rounded-2xl border border-amber-400/30 bg-[#0c1613]/96 text-amber-50 shadow-2xl backdrop-blur-lg transition-transform duration-200 sm:inset-x-auto sm:top-16 sm:right-3 sm:w-[340px] ${
+        chatOpen ? 'translate-x-0' : 'pointer-events-none translate-x-[120%]'
       }`}
     >
       {/* Header */}
@@ -147,7 +147,7 @@ export function ChatLog() {
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Message the table..."
           aria-label="Chat message"
-          className="flex-1 rounded-xl border border-white/15 bg-[#091210] px-3 py-2 text-xs text-white placeholder-white/40 focus:border-amber-400 focus:outline-none"
+          className="flex-1 rounded-xl border border-white/15 bg-[#091210] px-3 py-2 text-base text-white placeholder-white/40 focus:border-amber-400 focus:outline-none sm:text-xs"
         />
         <button
           type="submit"

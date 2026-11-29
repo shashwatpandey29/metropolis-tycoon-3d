@@ -6,32 +6,84 @@
   --mt-mahogany: #2a140c;
   --mt-brass: #d4aa52;
   --mt-emerald: #14332a;
+  --target-size: 28px;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
 }
 
 html,
 body {
   height: 100%;
+  height: 100dvh;
   margin: 0;
   padding: 0;
   background-color: var(--mt-bg);
   color: #fef3c7;
-  overflow: hidden;
+  overflow-wrap: break-word;
+  scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
 }
 
-/* Native <dialog> modal scroll containment & backdrop styling (per modern web guidance) */
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
+}
+
+:where(a, code) {
+  overflow-wrap: anywhere;
+}
+
+/* Enforce WCAG touch target sizing on interactive controls without distorting micro-pips */
+:where(button:not(.mt-micro), select, input:not([type="checkbox"], [type="radio"]), textarea) {
+  min-block-size: var(--target-size);
+}
+
+/* Safe-area helpers for notched phones & home indicators */
+.safe-top {
+  padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
+}
+
+.safe-bottom {
+  padding-bottom: max(0.65rem, env(safe-area-inset-bottom, 0px));
+}
+
+.safe-x {
+  padding-left: max(0.65rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.65rem, env(safe-area-inset-right, 0px));
+}
+
+/* Native <dialog> modal scroll containment & backdrop styling */
 dialog:modal {
   overscroll-behavior: contain;
 }
 
 dialog::backdrop {
-  background-color: rgba(4, 10, 8, 0.72);
+  background-color: rgba(4, 10, 8, 0.76);
   backdrop-filter: blur(4px);
   overflow: hidden;
   overscroll-behavior: contain;
 }
 
-/* Subtle brass scrollbars for modals and chat feed */
+/* Hide horizontal scrollbar on swipeable mobile player strip */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Subtle brass scrollbars for desktop modals and chat feed */
 * {
   scrollbar-width: thin;
   scrollbar-color: rgba(212, 170, 82, 0.35) transparent;

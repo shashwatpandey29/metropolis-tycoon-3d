@@ -148,7 +148,7 @@ export function TradeModal() {
       ref={dialogRef}
       {...({ closedby: 'any' } as Record<string, string>)}
       aria-labelledby={titleId}
-      className="mt-dialog m-auto w-[min(95vw,760px)] rounded-2xl border border-amber-400/40 bg-gradient-to-b from-[#13211d] to-[#0a1210] p-0 text-amber-50 shadow-2xl"
+      className="mt-dialog m-auto max-h-[90dvh] w-[min(95vw,760px)] overflow-y-auto overscroll-contain rounded-2xl border border-amber-400/40 bg-gradient-to-b from-[#13211d] to-[#0a1210] p-0 text-amber-50 shadow-2xl"
     >
       <div className="flex flex-col overflow-hidden rounded-2xl">
         {/* Header */}
@@ -258,7 +258,7 @@ export function TradeModal() {
                         onChange={(e) =>
                           setOfferCash(Math.max(0, Math.min(me.cash, Number(e.target.value) || 0)))
                         }
-                        className="w-full rounded-lg border border-white/15 bg-[#091210] px-3 py-1.5 font-mono text-sm text-white"
+                        className="w-full rounded-lg border border-white/15 bg-[#091210] px-3 py-1.5 font-mono text-base text-white sm:text-sm"
                       />
                     </div>
 
@@ -346,7 +346,7 @@ export function TradeModal() {
                             Math.max(0, Math.min(target.cash, Number(e.target.value) || 0))
                           )
                         }
-                        className="w-full rounded-lg border border-white/15 bg-[#091210] px-3 py-1.5 font-mono text-sm text-white"
+                        className="w-full rounded-lg border border-white/15 bg-[#091210] px-3 py-1.5 font-mono text-base text-white sm:text-sm"
                       />
                     </div>
 

@@ -16,13 +16,13 @@ const TabletopCanvas = dynamic(
   {
     ssr: false,
     loading: () => (
-      <div className="fixed inset-0 z-0 flex items-center justify-center bg-[#091210] text-amber-200/80">
+      <div className="fixed inset-0 z-0 flex items-center justify-center bg-[#091210] px-6 text-amber-200/80">
         <div className="text-center">
           <p className="font-serif text-xl font-bold tracking-widest text-amber-400">
             METROPOLIS TYCOON 3D
           </p>
           <p className="mt-2 text-xs text-amber-100/60">
-            Generating procedural mahogany, linen &amp; brass tabletop...
+            Preparing mahogany, linen &amp; brass tabletop...
           </p>
         </div>
       </div>
@@ -44,8 +44,7 @@ function MetropolisViewport() {
   const inActiveMatch = Boolean(gameState && gameState.phase !== 'LOBBY');
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#091210]">
-      {/* Live 3D Collector's Tabletop renders behind Lobby and stays mounted for match */}
+    <main className="relative h-[100dvh] w-full overflow-hidden bg-[#091210]">
       <TabletopCanvas />
 
       {!inActiveMatch ? (
@@ -67,7 +66,7 @@ export default function HomePage() {
   return (
     <Suspense
       fallback={
-        <div className="flex h-screen w-screen items-center justify-center bg-[#091210] text-amber-300">
+        <div className="flex h-[100dvh] w-full items-center justify-center bg-[#091210] text-amber-300">
           Loading Metropolis Tycoon 3D...
         </div>
       }
