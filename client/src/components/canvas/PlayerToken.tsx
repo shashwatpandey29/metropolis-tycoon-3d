@@ -22,19 +22,27 @@ const TOKEN_FINISH: Record<
 };
 
 function DieCastSculpture({ token }: { token: TokenType }) {
-  const { brushedMetal } = useMemo(() => getBoardTextureBundle(), []);
+  const { brushedMetal, isMobile } = useMemo(() => getBoardTextureBundle(), []);
   const finish = TOKEN_FINISH[token];
-  const matProps = {
-    color: finish.color,
-    emissive: finish.color,
-    emissiveIntensity: 0.12,
-    metalness: finish.metalness,
-    roughness: finish.roughness,
-    envMapIntensity: 1.35,
-    roughnessMap: brushedMetal.roughnessMap,
-    normalMap: brushedMetal.normalMap,
-    normalScale: new THREE.Vector2(0.22, 0.22),
-  };
+  const matProps = isMobile
+    ? {
+        color: finish.color,
+        emissive: finish.color,
+        emissiveIntensity: 0.18,
+        metalness: 0.3,
+        roughness: 0.28,
+      }
+    : {
+        color: finish.color,
+        emissive: finish.color,
+        emissiveIntensity: 0.12,
+        metalness: finish.metalness,
+        roughness: finish.roughness,
+        envMapIntensity: 1.35,
+        roughnessMap: brushedMetal.roughnessMap,
+        normalMap: brushedMetal.normalMap,
+        normalScale: new THREE.Vector2(0.22, 0.22),
+      };
 
   switch (token) {
     case 'top_hat':
@@ -354,9 +362,9 @@ export function PlayerToken({ player, slotIndex, totalOnTile, isActive }: Single
   const badgeY = totalOnTile > 1 ? 1.02 + (slotIndex % 2) * 0.42 : 1.02;
 
   return (
-    <group ref={groupRef} position={[targetX, 0, targetZ]} name={`token-${player.id}`}>
+    <group ref={groupRef} position={[targetX, 0.025, targetZ]} name={`token-${player.id}`}>
       {/* Scaled-up die-cast figurine + high-visibility player-colored plinth */}
-      <group scale={1.45}>
+      <group position={[0, 0.025, 0]} scale={1.45}>
         {/* Solid weighted plinth base in player's signature color */}
         <mesh position={[0, 0.032, 0]} castShadow receiveShadow>
           <cylinderGeometry args={[0.23, 0.26, 0.064, 24]} />

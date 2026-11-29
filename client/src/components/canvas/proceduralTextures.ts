@@ -10,11 +10,12 @@ import {
 
 export interface PBRMaterialMaps {
   map: THREE.CanvasTexture;
-  roughnessMap: THREE.CanvasTexture;
-  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture | null;
+  normalMap: THREE.CanvasTexture | null;
 }
 
 export interface BoardTextureBundle {
+  isMobile: boolean;
   board: PBRMaterialMaps;
   mahogany: PBRMaterialMaps;
   parlorWalnut: THREE.CanvasTexture;
@@ -25,6 +26,26 @@ export interface BoardTextureBundle {
 }
 
 let cachedBundle: BoardTextureBundle | null = null;
+let runtimeMaxTextureSize = 2048;
+let runtimeMaxAnisotropy = 4;
+
+export function detectMobileDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const isMobileUA = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua);
+  const hasMultiTouch = typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1;
+  const coarsePointer =
+    typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  return isMobileUA || window.innerWidth < 900 || coarsePointer || hasMultiTouch;
+}
+
+/**
+ * Configures GPU capability ceilings from the active WebGLRenderer before textures are created.
+ */
+export function configureTextureCapabilities(maxTextureSize: number, maxAnisotropy: number) {
+  runtimeMaxTextureSize = Math.max(1024, maxTextureSize || 2048);
+  runtimeMaxAnisotropy = Math.max(1, maxAnisotropy || 1);
+}
 
 function createCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas');
@@ -32,11 +53,6 @@ function createCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRendering
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
   return [canvas, ctx];
-}
-
-function isMobileDevice(): boolean {
-  if (typeof window === 'undefined') return false;
-  return window.innerWidth < 768 || window.matchMedia('(pointer: coarse)').matches;
 }
 
 function heightToNormalCanvas(heightCanvas: HTMLCanvasElement, strength = 2.0): HTMLCanvasElement {
@@ -86,11 +102,12 @@ function heightToNormalCanvas(heightCanvas: HTMLCanvasElement, strength = 2.0): 
 function makeTexture(
   canvas: HTMLCanvasElement,
   isColor: boolean,
-  repeat = 1
+  repeat = 1,
+  mobile = false
 ): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.anisotropy = isMobileDevice() ? 8 : 16;
+  tex.anisotropy = Math.min(runtimeMaxAnisotropy, mobile ? 4 : 16);
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   if (repeat > 1) {
@@ -105,13 +122,13 @@ function makeTexture(
 /**
  * 1. Rich Dark Mahogany Wood PBR textures (frame rails)
  */
-function buildMahoganyPBR(): PBRMaterialMaps {
-  const size = 512;
+function buildMahoganyPBR(mobile: boolean): PBRMaterialMaps {
+  const size = mobile ? 256 : 512;
   const [albedoC, aCtx] = createCanvas(size, size);
   const [heightC, hCtx] = createCanvas(size, size);
   const [roughC, rCtx] = createCanvas(size, size);
 
-  aCtx.fillStyle = '#3b190e';
+  aCtx.fillStyle = '#471f12';
   aCtx.fillRect(0, 0, size, size);
   hCtx.fillStyle = '#808080';
   hCtx.fillRect(0, 0, size, size);
@@ -124,9 +141,9 @@ function buildMahoganyPBR(): PBRMaterialMaps {
       Math.sin(y * 0.19 + 1.3) * 0.3 +
       Math.sin(y * 0.53) * 0.15;
     const tone = (wave + 1) * 0.5;
-    const r = Math.round(48 + tone * 52);
-    const g = Math.round(18 + tone * 24);
-    const b = Math.round(10 + tone * 13);
+    const r = Math.round(58 + tone * 58);
+    const g = Math.round(23 + tone * 27);
+    const b = Math.round(13 + tone * 15);
     aCtx.fillStyle = `rgb(${r},${g},${b})`;
     aCtx.fillRect(0, y, size, 1);
 
@@ -139,68 +156,81 @@ function buildMahoganyPBR(): PBRMaterialMaps {
     rCtx.fillRect(0, y, size, 1);
   }
 
-  for (let i = 0; i < 650; i++) {
+  const grainCount = mobile ? 260 : 650;
+  for (let i = 0; i < grainCount; i++) {
     const px = (i * 73) % size;
     const py = (i * 197) % size;
-    const len = 35 + ((i * 29) % 130);
+    const len = 25 + ((i * 29) % (mobile ? 70 : 130));
     const dark = i % 3 === 0;
-    aCtx.fillStyle = dark ? 'rgba(20, 7, 3, 0.36)' : 'rgba(128, 60, 32, 0.22)';
+    aCtx.fillStyle = dark ? 'rgba(20, 7, 3, 0.36)' : 'rgba(138, 68, 36, 0.24)';
     aCtx.fillRect(px, py, len, 1.5);
-    hCtx.fillStyle = dark ? 'rgba(65,65,65,0.45)' : 'rgba(175,175,175,0.22)';
-    hCtx.fillRect(px, py, len, 1.5);
+    if (!mobile) {
+      hCtx.fillStyle = dark ? 'rgba(65,65,65,0.45)' : 'rgba(175,175,175,0.22)';
+      hCtx.fillRect(px, py, len, 1.5);
+    }
+  }
+
+  if (mobile) {
+    return {
+      map: makeTexture(albedoC, true, 2, true),
+      roughnessMap: null,
+      normalMap: null,
+    };
   }
 
   const normalC = heightToNormalCanvas(heightC, 1.6);
   return {
-    map: makeTexture(albedoC, true, 2),
-    roughnessMap: makeTexture(roughC, false, 2),
-    normalMap: makeTexture(normalC, false, 2),
+    map: makeTexture(albedoC, true, 2, false),
+    roughnessMap: makeTexture(roughC, false, 2, false),
+    normalMap: makeTexture(normalC, false, 2, false),
   };
 }
 
 /**
  * Warm walnut wood table texture for the surrounding parlor gaming table
  */
-function buildParlorWalnutTexture(): THREE.CanvasTexture {
-  const size = 512;
+function buildParlorWalnutTexture(mobile: boolean): THREE.CanvasTexture {
+  const size = mobile ? 256 : 512;
   const [c, ctx] = createCanvas(size, size);
-  ctx.fillStyle = '#251710';
+  ctx.fillStyle = '#2d1c13';
   ctx.fillRect(0, 0, size, size);
 
   for (let y = 0; y < size; y++) {
     const wave = Math.sin(y * 0.05) * 0.5 + Math.sin(y * 0.14 + 0.8) * 0.35;
     const t = (wave + 1) * 0.5;
-    const r = Math.round(32 + t * 26);
-    const g = Math.round(20 + t * 17);
-    const b = Math.round(14 + t * 11);
+    const r = Math.round(38 + t * 30);
+    const g = Math.round(24 + t * 20);
+    const b = Math.round(16 + t * 13);
     ctx.fillStyle = `rgb(${r},${g},${b})`;
     ctx.fillRect(0, y, size, 1);
   }
 
   // Plank seams for realistic wood tabletop definition
   ctx.fillStyle = 'rgba(8, 4, 2, 0.55)';
-  for (let p = 0; p < size; p += 128) {
+  const seamStep = size / 4;
+  for (let p = 0; p < size; p += seamStep) {
     ctx.fillRect(0, p, size, 2);
   }
 
-  for (let i = 0; i < 400; i++) {
+  const streaks = mobile ? 160 : 400;
+  for (let i = 0; i < streaks; i++) {
     const px = (i * 97) % size;
     const py = (i * 151) % size;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(12, 6, 3, 0.28)' : 'rgba(92, 62, 42, 0.16)';
-    ctx.fillRect(px, py, 60 + ((i * 23) % 100), 1.5);
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(12, 6, 3, 0.28)' : 'rgba(102, 70, 48, 0.18)';
+    ctx.fillRect(px, py, 40 + ((i * 23) % 80), 1.5);
   }
 
-  return makeTexture(c, true, 3);
+  return makeTexture(c, true, 3, mobile);
 }
 
 /**
  * 2. Brushed Metallic Micro-Scratch Maps
  */
-function buildBrushedMetalMaps(): {
+function buildBrushedMetalMaps(mobile: boolean): {
   roughnessMap: THREE.CanvasTexture;
   normalMap: THREE.CanvasTexture;
 } {
-  const size = 256;
+  const size = mobile ? 128 : 256;
   const [heightC, hCtx] = createCanvas(size, size);
   const [roughC, rCtx] = createCanvas(size, size);
 
@@ -219,26 +249,28 @@ function buildBrushedMetalMaps(): {
     rCtx.fillRect(0, y, size, 1);
   }
 
-  for (let i = 0; i < 380; i++) {
+  const scratches = mobile ? 140 : 380;
+  for (let i = 0; i < scratches; i++) {
     const x = (i * 41) % size;
     const y = (i * 89) % size;
-    const w = 24 + ((i * 17) % 90);
+    const w = 16 + ((i * 17) % (mobile ? 48 : 90));
     hCtx.fillStyle = i % 2 === 0 ? 'rgba(205,205,205,0.26)' : 'rgba(70,70,70,0.26)';
     hCtx.fillRect(x, y, w, 1);
   }
 
   const normalC = heightToNormalCanvas(heightC, 1.0);
   return {
-    roughnessMap: makeTexture(roughC, false, 2),
-    normalMap: makeTexture(normalC, false, 2),
+    roughnessMap: makeTexture(roughC, false, 2, mobile),
+    normalMap: makeTexture(normalC, false, 2, mobile),
   };
 }
 
 /**
- * 3. Ultra-Crisp High-Contrast Board Print Surface (4096px Desktop / 2048px Mobile)
+ * 3. Ultra-Crisp High-Contrast Board Print Surface (4096px Desktop / GPU-safe 2048px Mobile)
  */
-function buildBoardPBR(): PBRMaterialMaps {
-  const W = isMobileDevice() ? 2048 : 4096;
+function buildBoardPBR(mobile: boolean): PBRMaterialMaps {
+  const desired = mobile ? 2048 : 4096;
+  const W = Math.min(desired, runtimeMaxTextureSize);
   const H = W;
   const S = W / 2048; // Scale factor relative to 2048 reference coordinates
   const [canvas, ctx] = createCanvas(W, H);
@@ -474,7 +506,16 @@ function buildBoardPBR(): PBRMaterialMaps {
 
   ctx.restore();
 
-  // Matte linen bump/roughness maps (512px tiled)
+  // On mobile, skip extra normalMap/roughnessMap on the board plane to cut VRAM & avoid mediump tangent issues
+  if (mobile) {
+    return {
+      map: makeTexture(canvas, true, 1, true),
+      roughnessMap: null,
+      normalMap: null,
+    };
+  }
+
+  // Matte linen bump/roughness maps (512px tiled, desktop only)
   const lSize = 512;
   const [linenH, lhCtx] = createCanvas(lSize, lSize);
   const [linenR, lrCtx] = createCanvas(lSize, lSize);
@@ -497,9 +538,9 @@ function buildBoardPBR(): PBRMaterialMaps {
   const linenNormal = heightToNormalCanvas(linenH, 0.55);
 
   return {
-    map: makeTexture(canvas, true, 1),
-    roughnessMap: makeTexture(linenR, false, 6),
-    normalMap: makeTexture(linenNormal, false, 6),
+    map: makeTexture(canvas, true, 1, false),
+    roughnessMap: makeTexture(linenR, false, 6, false),
+    normalMap: makeTexture(linenNormal, false, 6, false),
   };
 }
 
@@ -699,7 +740,9 @@ function wrapText(text: string, maxChars: number): string[] {
 /**
  * 4. Procedural Ivory & Ebony Dice Face Textures
  */
-function buildDiceFaceTextures(): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture }[] {
+function buildDiceFaceTextures(
+  mobile: boolean
+): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture }[] {
   const pipCoords: Record<number, [number, number][]> = {
     1: [[0.5, 0.5]],
     2: [
@@ -734,8 +777,10 @@ function buildDiceFaceTextures(): { map: THREE.CanvasTexture; bumpMap: THREE.Can
     ],
   };
 
+  const s = mobile ? 128 : 256;
+  const k = s / 256;
+
   return [1, 2, 3, 4, 5, 6].map((val) => {
-    const s = 256;
     const [mapC, mCtx] = createCanvas(s, s);
     const [bumpC, bCtx] = createCanvas(s, s);
 
@@ -747,19 +792,19 @@ function buildDiceFaceTextures(): { map: THREE.CanvasTexture; bumpMap: THREE.Can
     mCtx.fillRect(0, 0, s, s);
 
     mCtx.strokeStyle = 'rgba(182, 146, 82, 0.42)';
-    mCtx.lineWidth = 8;
-    mCtx.strokeRect(10, 10, s - 20, s - 20);
+    mCtx.lineWidth = 8 * k;
+    mCtx.strokeRect(10 * k, 10 * k, s - 20 * k, s - 20 * k);
 
     bCtx.fillStyle = '#ffffff';
     bCtx.fillRect(0, 0, s, s);
 
-    const radius = val === 1 ? 32 : 22;
+    const radius = (val === 1 ? 32 : 22) * k;
     for (const [px, py] of pipCoords[val]) {
       const cx = px * s;
       const cy = py * s;
 
       mCtx.beginPath();
-      mCtx.arc(cx, cy, radius + 3, 0, Math.PI * 2);
+      mCtx.arc(cx, cy, radius + 3 * k, 0, Math.PI * 2);
       mCtx.fillStyle = '#c59d4d';
       mCtx.fill();
 
@@ -768,19 +813,19 @@ function buildDiceFaceTextures(): { map: THREE.CanvasTexture; bumpMap: THREE.Can
       mCtx.fillStyle = val === 1 ? '#b91c1c' : '#110e0b';
       mCtx.fill();
 
-      const bGrad = bCtx.createRadialGradient(cx, cy, 2, cx, cy, radius + 2);
+      const bGrad = bCtx.createRadialGradient(cx, cy, 2 * k, cx, cy, radius + 2 * k);
       bGrad.addColorStop(0, '#222222');
       bGrad.addColorStop(0.75, '#444444');
       bGrad.addColorStop(1, '#ffffff');
       bCtx.beginPath();
-      bCtx.arc(cx, cy, radius + 2, 0, Math.PI * 2);
+      bCtx.arc(cx, cy, radius + 2 * k, 0, Math.PI * 2);
       bCtx.fillStyle = bGrad;
       bCtx.fill();
     }
 
     return {
-      map: makeTexture(mapC, true, 1),
-      bumpMap: makeTexture(bumpC, false, 1),
+      map: makeTexture(mapC, true, 1, mobile),
+      bumpMap: makeTexture(bumpC, false, 1, mobile),
     };
   });
 }
@@ -789,9 +834,15 @@ function buildCardBackTexture(
   title: string,
   primary: string,
   accent: string,
-  symbol: string
+  symbol: string,
+  mobile: boolean
 ): THREE.CanvasTexture {
-  const [c, ctx] = createCanvas(512, 320);
+  const w = mobile ? 256 : 512;
+  const h = mobile ? 160 : 320;
+  const k = w / 512;
+  const [c, ctx] = createCanvas(w, h);
+  ctx.scale(k, k);
+
   ctx.fillStyle = primary;
   ctx.fillRect(0, 0, 512, 320);
 
@@ -810,7 +861,7 @@ function buildCardBackTexture(
   ctx.font = '900 32px Georgia, serif';
   ctx.fillText(title, 256, 242);
 
-  return makeTexture(c, true, 1);
+  return makeTexture(c, true, 1, mobile);
 }
 
 /**
@@ -876,17 +927,39 @@ export function createPlayerBadgeTexture(
   return tex;
 }
 
+export function resetBoardTextureBundle() {
+  if (!cachedBundle) return;
+  cachedBundle.board.map.dispose();
+  cachedBundle.board.roughnessMap?.dispose();
+  cachedBundle.board.normalMap?.dispose();
+  cachedBundle.mahogany.map.dispose();
+  cachedBundle.mahogany.roughnessMap?.dispose();
+  cachedBundle.mahogany.normalMap?.dispose();
+  cachedBundle.parlorWalnut.dispose();
+  cachedBundle.brushedMetal.roughnessMap.dispose();
+  cachedBundle.brushedMetal.normalMap.dispose();
+  for (const df of cachedBundle.diceFaces) {
+    df.map.dispose();
+    df.bumpMap.dispose();
+  }
+  cachedBundle.chanceCardBack.dispose();
+  cachedBundle.chestCardBack.dispose();
+  cachedBundle = null;
+}
+
 export function getBoardTextureBundle(): BoardTextureBundle {
   if (cachedBundle) return cachedBundle;
 
+  const mobile = detectMobileDevice();
   cachedBundle = {
-    board: buildBoardPBR(),
-    mahogany: buildMahoganyPBR(),
-    parlorWalnut: buildParlorWalnutTexture(),
-    brushedMetal: buildBrushedMetalMaps(),
-    diceFaces: buildDiceFaceTextures(),
-    chanceCardBack: buildCardBackTexture('CHANCE', '#9a5412', '#f7d37e', '?'),
-    chestCardBack: buildCardBackTexture('COMMUNITY CHEST', '#134e3e', '#d8b464', '❖'),
+    isMobile: mobile,
+    board: buildBoardPBR(mobile),
+    mahogany: buildMahoganyPBR(mobile),
+    parlorWalnut: buildParlorWalnutTexture(mobile),
+    brushedMetal: buildBrushedMetalMaps(mobile),
+    diceFaces: buildDiceFaceTextures(mobile),
+    chanceCardBack: buildCardBackTexture('CHANCE', '#9a5412', '#f7d37e', '?', mobile),
+    chestCardBack: buildCardBackTexture('COMMUNITY CHEST', '#134e3e', '#d8b464', '❖', mobile),
   };
 
   return cachedBundle;

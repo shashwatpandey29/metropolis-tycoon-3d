@@ -177,7 +177,7 @@ export function BuildingManager() {
   }, [items]);
 
   return (
-    <group name="buildings-layer">
+    <group name="buildings-layer" position={[0, 0.025, 0]}>
       {items.map((item) => (
         <SpringBuilding
           key={item.key}

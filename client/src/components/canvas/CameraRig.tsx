@@ -50,13 +50,25 @@ export function CameraRig() {
   const isPortrait = aspect < 0.95;
   const portraitFit = computePortraitOverview(aspect);
 
-  // Immediately snap initial camera cleanly on portrait phones
+  // Immediately snap initial camera & aim cleanly on portrait phones
   useEffect(() => {
     if (cameraMode === 'overview') {
       if (isPortrait) {
         camera.position.copy(portraitFit.pos);
+        camera.lookAt(0, 0, 0.25);
+        camera.updateProjectionMatrix();
+        if (controlsRef.current) {
+          controlsRef.current.target.set(0, 0, 0.25);
+          controlsRef.current.update();
+        }
       } else {
         camera.position.copy(DESKTOP_OVERVIEW_POS);
+        camera.lookAt(DESKTOP_OVERVIEW_TARGET);
+        camera.updateProjectionMatrix();
+        if (controlsRef.current) {
+          controlsRef.current.target.copy(DESKTOP_OVERVIEW_TARGET);
+          controlsRef.current.update();
+        }
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

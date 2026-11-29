@@ -195,7 +195,7 @@ export function PhysicsDice() {
         body.setTranslation(
           {
             x: THREE.MathUtils.clamp(pos.x, -2.5, 2.5),
-            y: DIE_HALF + 0.015,
+            y: DIE_HALF + 0.025,
             z: THREE.MathUtils.clamp(pos.z, -2.5, 2.5),
           },
           true
@@ -217,7 +217,7 @@ export function PhysicsDice() {
   return (
     <group name="physics-dice-arena">
       <RigidBody type="fixed" restitution={0.42} friction={0.55}>
-        <CuboidCollider args={[3.4, 0.1, 3.4]} position={[0, -0.088, 0]} />
+        <CuboidCollider args={[3.4, 0.1, 3.4]} position={[0, -0.078, 0]} />
         <CuboidCollider args={[3.4, 0.1, 3.4]} position={[0, 4.7, 0]} />
         <CuboidCollider args={[0.12, 2.4, 3.4]} position={[3.15, 2.3, 0]} />
         <CuboidCollider args={[0.12, 2.4, 3.4]} position={[-3.15, 2.3, 0]} />
