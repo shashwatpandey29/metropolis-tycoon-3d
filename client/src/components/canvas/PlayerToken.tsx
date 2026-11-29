@@ -7,18 +7,18 @@ import { tabletopAudio } from '../../audio/tabletopAudio';
 import type { PlayerState, TokenType } from '../../network/types';
 import { useGameStore } from '../../network/useGameStore';
 import { getTokenSlotPosition, tokenWorldPositions } from './boardGeometry';
-import { getBoardTextureBundle } from './proceduralTextures';
+import { createPlayerBadgeTexture, getBoardTextureBundle } from './proceduralTextures';
 
 const TOKEN_FINISH: Record<
   TokenType,
   { color: string; metalness: number; roughness: number }
 > = {
-  top_hat: { color: '#dfb457', metalness: 0.94, roughness: 0.18 },
-  roadster: { color: '#dce3ec', metalness: 0.95, roughness: 0.19 },
-  battleship: { color: '#536070', metalness: 0.88, roughness: 0.28 },
-  scottie_dog: { color: '#a5aeb8', metalness: 0.89, roughness: 0.24 },
-  thimble: { color: '#dfd3bc', metalness: 0.93, roughness: 0.21 },
-  wheelbarrow: { color: '#be8352', metalness: 0.91, roughness: 0.23 },
+  top_hat: { color: '#f5cf6b', metalness: 0.78, roughness: 0.2 },
+  roadster: { color: '#f1f5f9', metalness: 0.8, roughness: 0.18 },
+  battleship: { color: '#9ab2cc', metalness: 0.76, roughness: 0.24 },
+  scottie_dog: { color: '#d2dbe6', metalness: 0.76, roughness: 0.22 },
+  thimble: { color: '#f3e6cc', metalness: 0.78, roughness: 0.2 },
+  wheelbarrow: { color: '#e6a063', metalness: 0.78, roughness: 0.22 },
 };
 
 function DieCastSculpture({ token }: { token: TokenType }) {
@@ -26,11 +26,14 @@ function DieCastSculpture({ token }: { token: TokenType }) {
   const finish = TOKEN_FINISH[token];
   const matProps = {
     color: finish.color,
+    emissive: finish.color,
+    emissiveIntensity: 0.12,
     metalness: finish.metalness,
     roughness: finish.roughness,
+    envMapIntensity: 1.35,
     roughnessMap: brushedMetal.roughnessMap,
     normalMap: brushedMetal.normalMap,
-    normalScale: new THREE.Vector2(0.25, 0.25),
+    normalScale: new THREE.Vector2(0.22, 0.22),
   };
 
   switch (token) {
@@ -336,23 +339,70 @@ export function PlayerToken({ player, slotIndex, totalOnTile, isActive }: Single
     tokenWorldPositions.set(player.id, a.currentPos.clone());
   });
 
+  const badgeTexture = useMemo(
+    () => createPlayerBadgeTexture(player.name, player.color, isActive),
+    [player.name, player.color, isActive]
+  );
+
+  useEffect(() => {
+    return () => {
+      badgeTexture.dispose();
+    };
+  }, [badgeTexture]);
+
+  // Stagger badge height slightly when multiple players share one tile (e.g. start on GO)
+  const badgeY = totalOnTile > 1 ? 1.02 + (slotIndex % 2) * 0.42 : 1.02;
+
   return (
     <group ref={groupRef} position={[targetX, 0, targetZ]} name={`token-${player.id}`}>
-      <mesh position={[0, 0.022, 0]} castShadow receiveShadow>
-        <cylinderGeometry args={[0.25, 0.27, 0.044, 24]} />
-        <meshStandardMaterial color="#181c22" metalness={0.65} roughness={0.35} />
-      </mesh>
-      <mesh position={[0, 0.046, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.235, 0.02, 10, 24]} />
-        <meshStandardMaterial
-          color={player.color}
-          emissive={player.color}
-          emissiveIntensity={isActive ? 0.85 : 0.25}
-          metalness={0.35}
-          roughness={0.28}
+      {/* Scaled-up die-cast figurine + high-visibility player-colored plinth */}
+      <group scale={1.45}>
+        {/* Solid weighted plinth base in player's signature color */}
+        <mesh position={[0, 0.032, 0]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.23, 0.26, 0.064, 24]} />
+          <meshStandardMaterial
+            color={player.color}
+            emissive={player.color}
+            emissiveIntensity={isActive ? 0.55 : 0.22}
+            metalness={0.3}
+            roughness={0.32}
+          />
+        </mesh>
+
+        {/* Crisp white/gold collar ring separating base from sculpture */}
+        <mesh position={[0, 0.068, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.215, 0.019, 10, 24]} />
+          <meshStandardMaterial
+            color={isActive ? '#fde047' : '#ffffff'}
+            emissive={isActive ? '#facc15' : '#ffffff'}
+            emissiveIntensity={isActive ? 1.1 : 0.35}
+            metalness={0.4}
+            roughness={0.22}
+          />
+        </mesh>
+
+        {/* Ground halo glow when this character is the active turn */}
+        {isActive && (
+          <mesh position={[0, 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+            <ringGeometry args={[0.28, 0.35, 28]} />
+            <meshBasicMaterial color="#fde047" transparent opacity={0.88} />
+          </mesh>
+        )}
+
+        <group position={[0, 0.02, 0]}>
+          <DieCastSculpture token={player.token} />
+        </group>
+      </group>
+
+      {/* Crisp always-facing floating player nameplate */}
+      <sprite position={[0, badgeY, 0]} scale={[1.65, 0.48, 1]} renderOrder={12}>
+        <spriteMaterial
+          map={badgeTexture}
+          transparent
+          depthWrite={false}
+          toneMapped={false}
         />
-      </mesh>
-      <DieCastSculpture token={player.token} />
+      </sprite>
     </group>
   );
 }

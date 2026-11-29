@@ -228,21 +228,21 @@ export function getTokenSlotPosition(
   }
 
   if (t.isCorner) {
-    const angle = (slotIndex / Math.max(1, totalOnTile)) * Math.PI * 2 + 0.4;
-    const radius = totalOnTile <= 1 ? 0.0 : 0.36;
+    const angle = (slotIndex / Math.max(1, totalOnTile)) * Math.PI * 2 + 0.45;
+    const radius = totalOnTile <= 1 ? 0.0 : 0.45;
     return [t.x + Math.cos(angle) * radius, t.z + Math.sin(angle) * radius];
   }
 
-  // Street/side tile: bias slightly outward (away from inner color strip where houses sit)
+  // Street/side tile: bias outward (away from color strip) and stagger so enlarged tokens & nameplates never collide
   const localOffsets: [number, number][] =
     totalOnTile <= 1
-      ? [[0, -0.15]]
+      ? [[0, -0.16]]
       : [
-          [-0.24, -0.02],
-          [0.24, -0.02],
-          [-0.24, -0.4],
-          [0.24, -0.4],
-          [0, -0.22],
+          [-0.25, 0.04],
+          [0.25, -0.34],
+          [-0.25, -0.44],
+          [0.25, 0.04],
+          [0, -0.18],
           [0, -0.56],
         ];
   const [tangOff, inOff] = localOffsets[slotIndex % localOffsets.length];

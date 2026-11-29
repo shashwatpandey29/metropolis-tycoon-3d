@@ -8,11 +8,11 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useGameStore } from '../../network/useGameStore';
 import { FRAME_OUTER, tokenWorldPositions } from './boardGeometry';
 
-const DESKTOP_OVERVIEW_POS = new THREE.Vector3(0, 12.6, 12.6);
-const DESKTOP_OVERVIEW_TARGET = new THREE.Vector3(0, 0, 0.25);
+const DESKTOP_OVERVIEW_POS = new THREE.Vector3(0, 14.8, 12.4);
+const DESKTOP_OVERVIEW_TARGET = new THREE.Vector3(0, 0, 0.55);
 
 const TAN_HALF_FOV = Math.tan(THREE.MathUtils.degToRad(40 / 2)); // ~0.36397
-const BOARD_HALF_WITH_MARGIN = FRAME_OUTER / 2 + 0.55; // 7.7 units
+const BOARD_HALF_WITH_MARGIN = FRAME_OUTER / 2 + 0.35; // 7.5 units (tight mobile portrait fit)
 
 /**
  * Computes exact portrait overview camera coordinates so the entire 14.3-unit

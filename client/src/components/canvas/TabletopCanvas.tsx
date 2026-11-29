@@ -38,7 +38,7 @@ export default function TabletopCanvas() {
         shadows
         dpr={isMobile ? [1, 1.25] : [1, 1.5]}
         camera={{
-          position: isMobile ? [0, 45.5, 18.5] : [0, 12.6, 12.6],
+          position: isMobile ? [0, 44, 17.8] : [0, 14.8, 12.4],
           fov: 40,
           near: 0.2,
           far: 160,
@@ -47,59 +47,59 @@ export default function TabletopCanvas() {
           antialias: true,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.06,
+          toneMappingExposure: 1.02,
           outputColorSpace: THREE.SRGBColorSpace,
         }}
       >
-        <color attach="background" args={['#091210']} />
-        <fog attach="fog" args={['#091210', isMobile ? 75 : 22, isMobile ? 150 : 46]} />
+        <color attach="background" args={['#0b1411']} />
+        <fog attach="fog" args={['#0b1411', isMobile ? 75 : 28, isMobile ? 150 : 62]} />
 
-        {/* Warm Luxury Tabletop Lighting Rig (1024px mobile / 2048px desktop soft PCF shadows) */}
-        <ambientLight intensity={0.44} color="#f6ecd9" />
-        <hemisphereLight args={['#fff5df', '#10241d', 0.48]} />
+        {/* Warm Luxury Tabletop Lighting Rig (Glare-free matte print + gleaming brass & tokens) */}
+        <ambientLight intensity={0.42} color="#f7edd9" />
+        <hemisphereLight args={['#fff5e2', '#172d25', 0.52]} />
 
         <directionalLight
-          position={[7.5, 16, 8.5]}
-          intensity={1.65}
+          position={[9.5, 14.5, 9.5]}
+          intensity={1.32}
           color="#fff4dd"
           castShadow
           shadow-mapSize-width={shadowSize}
           shadow-mapSize-height={shadowSize}
           shadow-camera-near={2}
-          shadow-camera-far={38}
-          shadow-camera-left={-9.5}
-          shadow-camera-right={9.5}
-          shadow-camera-top={9.5}
-          shadow-camera-bottom={-9.5}
-          shadow-bias={-0.0004}
+          shadow-camera-far={42}
+          shadow-camera-left={-10.8}
+          shadow-camera-right={10.8}
+          shadow-camera-top={10.8}
+          shadow-camera-bottom={-10.8}
+          shadow-bias={-0.00035}
           shadow-normalBias={0.025}
         />
 
-        {/* Subtle Cool Studio Rim Light for Die-Cast Metallic Highlights */}
-        <directionalLight position={[-9, 9, -8]} intensity={0.55} color="#b7d8f7" />
+        {/* Crisp Cool Studio Rim Light for Die-Cast Metallic Tokens & Walnut Edge Definition */}
+        <directionalLight position={[-9.5, 9.5, -8.5]} intensity={0.62} color="#c5e0ff" />
 
         {/* Procedural Studio Reflection Environment (Zero External HDRI Assets) */}
         <Environment resolution={isMobile ? 128 : 256} frames={1}>
           <Lightformer
             form="rect"
-            intensity={2.4}
+            intensity={1.75}
             color="#fff2d6"
-            position={[0, 10, 2]}
+            position={[0, 11, 3]}
             rotation={[Math.PI / 2, 0, 0]}
             scale={[14, 14, 1]}
           />
           <Lightformer
             form="rect"
-            intensity={1.4}
-            color="#d2e7ff"
+            intensity={1.55}
+            color="#d8ecff"
             position={[-10, 6, -6]}
             rotation={[0, Math.PI / 3, 0]}
             scale={[10, 6, 1]}
           />
           <Lightformer
             form="ring"
-            intensity={1.2}
-            color="#f5c969"
+            intensity={1.35}
+            color="#f5cb6e"
             position={[8, 7, 8]}
             rotation={[Math.PI / 4, -Math.PI / 4, 0]}
             scale={6}
@@ -122,8 +122,8 @@ export default function TabletopCanvas() {
         {/* Skip extra fullscreen postprocessing pass on mobile GPUs to lock 60 FPS & prevent iOS VRAM pressure */}
         {!isMobile && (
           <EffectComposer multisampling={0}>
-            <Bloom mipmapBlur luminanceThreshold={1.12} intensity={0.24} />
-            <Vignette eskil={false} offset={0.22} darkness={0.44} />
+            <Bloom mipmapBlur luminanceThreshold={1.18} intensity={0.2} />
+            <Vignette eskil={false} offset={0.26} darkness={0.34} />
           </EffectComposer>
         )}
       </Canvas>

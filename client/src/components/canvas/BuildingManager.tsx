@@ -17,26 +17,31 @@ interface BuildingItem {
 
 function HouseMesh() {
   return (
-    <group>
+    <group scale={[1.14, 1.32, 1.14]}>
       {/* Foundation plinth */}
       <mesh position={[0, 0.02, 0]} castShadow receiveShadow>
         <boxGeometry args={[0.19, 0.04, 0.19]} />
-        <meshStandardMaterial color="#134e31" roughness={0.55} metalness={0.08} />
+        <meshStandardMaterial color="#14532d" roughness={0.5} metalness={0.08} />
       </mesh>
       {/* Main beveled house body */}
       <mesh position={[0, 0.11, 0]} castShadow receiveShadow>
         <boxGeometry args={[0.165, 0.145, 0.165]} />
-        <meshStandardMaterial color="#1f8a4c" roughness={0.34} metalness={0.08} />
+        <meshStandardMaterial color="#22b05a" emissive="#15803d" emissiveIntensity={0.14} roughness={0.32} metalness={0.06} />
+      </mesh>
+      {/* Crisp white eaves trim */}
+      <mesh position={[0, 0.184, 0]} castShadow>
+        <boxGeometry args={[0.182, 0.018, 0.182]} />
+        <meshStandardMaterial color="#f8fafc" roughness={0.4} metalness={0.05} />
       </mesh>
       {/* Pitched gable roof */}
-      <mesh position={[0, 0.225, 0]} rotation={[0, Math.PI / 4, 0]} castShadow receiveShadow>
-        <coneGeometry args={[0.145, 0.11, 4]} />
-        <meshStandardMaterial color="#176d3b" roughness={0.38} metalness={0.06} />
+      <mesh position={[0, 0.235, 0]} rotation={[0, Math.PI / 4, 0]} castShadow receiveShadow>
+        <coneGeometry args={[0.148, 0.115, 4]} />
+        <meshStandardMaterial color="#167c41" roughness={0.35} metalness={0.06} />
       </mesh>
       {/* Tiny brass chimney */}
-      <mesh position={[0.045, 0.23, -0.03]} castShadow>
+      <mesh position={[0.045, 0.24, -0.03]} castShadow>
         <boxGeometry args={[0.032, 0.075, 0.032]} />
-        <meshStandardMaterial color="#d4aa52" roughness={0.32} metalness={0.65} />
+        <meshStandardMaterial color="#e5bd5e" roughness={0.28} metalness={0.72} />
       </mesh>
     </group>
   );
@@ -44,31 +49,31 @@ function HouseMesh() {
 
 function HotelMesh() {
   return (
-    <group>
+    <group scale={[1.22, 1.28, 1.22]}>
       {/* Grand plinth */}
       <mesh position={[0, 0.025, 0]} castShadow receiveShadow>
         <boxGeometry args={[0.42, 0.05, 0.27]} />
-        <meshStandardMaterial color="#6e171b" roughness={0.48} metalness={0.1} />
+        <meshStandardMaterial color="#7f1d1d" roughness={0.45} metalness={0.1} />
       </mesh>
       {/* Main Art Deco hotel body */}
       <mesh position={[0, 0.17, 0]} castShadow receiveShadow>
         <boxGeometry args={[0.37, 0.24, 0.22]} />
-        <meshStandardMaterial color="#c4272f" roughness={0.28} metalness={0.12} />
+        <meshStandardMaterial color="#dc2626" emissive="#991b1b" emissiveIntensity={0.16} roughness={0.28} metalness={0.1} />
       </mesh>
       {/* Gold cornice trim */}
       <mesh position={[0, 0.295, 0]} castShadow>
-        <boxGeometry args={[0.395, 0.026, 0.245]} />
-        <meshStandardMaterial color="#e0b65a" roughness={0.22} metalness={0.9} />
+        <boxGeometry args={[0.398, 0.028, 0.248]} />
+        <meshStandardMaterial color="#f0c75e" roughness={0.2} metalness={0.88} />
       </mesh>
       {/* Upper penthouse crown */}
       <mesh position={[0, 0.355, 0]} castShadow receiveShadow>
         <boxGeometry args={[0.26, 0.095, 0.16]} />
-        <meshStandardMaterial color="#a61e25" roughness={0.32} metalness={0.12} />
+        <meshStandardMaterial color="#b91c1c" emissive="#7f1d1d" emissiveIntensity={0.14} roughness={0.3} metalness={0.1} />
       </mesh>
       {/* Gold entrance marquee */}
       <mesh position={[0, 0.09, 0.125]} castShadow>
-        <boxGeometry args={[0.14, 0.03, 0.05]} />
-        <meshStandardMaterial color="#f0c96c" roughness={0.2} metalness={0.92} />
+        <boxGeometry args={[0.145, 0.032, 0.052]} />
+        <meshStandardMaterial color="#f5d172" roughness={0.18} metalness={0.9} />
       </mesh>
     </group>
   );
