@@ -9,6 +9,7 @@ import { LobbyScreen } from '../components/ui/LobbyScreen';
 import { PlayerHUD } from '../components/ui/PlayerHUD';
 import { TitleDeedModal } from '../components/ui/TitleDeedModal';
 import { TradeModal } from '../components/ui/TradeModal';
+import { VictoryAnalyticsModal } from '../components/ui/VictoryAnalyticsModal';
 import { useGameStore } from '../network/useGameStore';
 
 const TabletopCanvas = dynamic(
@@ -56,6 +57,7 @@ function MetropolisViewport() {
           <TitleDeedModal />
           <AuctionOverlay />
           <TradeModal />
+          <VictoryAnalyticsModal />
         </>
       )}
     </main>

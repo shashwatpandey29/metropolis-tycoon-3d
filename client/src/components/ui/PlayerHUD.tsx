@@ -2,6 +2,7 @@
 
 import {
   ArrowLeftRight,
+  BarChart3,
   Camera,
   Dices,
   Gavel,
@@ -17,16 +18,17 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
+import { getClientTheme, getThemedTile } from '../../network/mapThemes';
 import {
   COLOR_GROUP_HEX,
   COLOR_GROUP_TILES,
-  getTile,
   TOKEN_META,
   type CameraMode,
   type ColorGroup,
 } from '../../network/types';
 import { useGameStore } from '../../network/useGameStore';
 import { CopyButton } from './CopyButton';
+import { VoiceBar } from './VoiceBar';
 
 const EMOTES = ['🎩', '💰', '🔥', '😅', '👏', '😱', '🎲', '👑'];
 const CAMERA_ORDER: CameraMode[] = ['overview', 'follow', 'free'];
@@ -84,6 +86,10 @@ function CountdownRing({ progress, seconds }: { progress: number; seconds: numbe
 export function PlayerHUD() {
   const gameState = useGameStore((s) => s.gameState);
   const playerId = useGameStore((s) => s.playerId);
+  const spectatorId = useGameStore((s) => s.spectatorId);
+  const setSpectatorQueue = useGameStore((s) => s.setSpectatorQueue);
+  const mySecretMission = useGameStore((s) => s.mySecretMission);
+  const setAnalyticsModalOpen = useGameStore((s) => s.setAnalyticsModalOpen);
   const serverClockOffsetMs = useGameStore((s) => s.serverClockOffsetMs);
   const cameraMode = useGameStore((s) => s.cameraMode);
   const setCameraMode = useGameStore((s) => s.setCameraMode);
@@ -103,6 +109,7 @@ export function PlayerHUD() {
   const tradeModalOpen = useGameStore((s) => s.tradeModalOpen);
 
   const rollDice = useGameStore((s) => s.rollDice);
+  const chooseBusMove = useGameStore((s) => s.chooseBusMove);
   const buyProperty = useGameStore((s) => s.buyProperty);
   const declineProperty = useGameStore((s) => s.declineProperty);
   const payBail = useGameStore((s) => s.payBail);
@@ -136,11 +143,15 @@ export function PlayerHUD() {
   const turnSeconds = Math.ceil(turnRemainingMs / 1000);
   const turnProgress = turnRemainingMs / turnTotalMs;
 
+  const theme = getClientTheme(gameState.settings.mapThemeId);
+  const cur = theme.currencySymbol;
   const buyRemainingMs = gameState.buyDecisionEndsAt
     ? Math.max(0, gameState.buyDecisionEndsAt - serverNow)
     : 0;
   const buyTile =
-    gameState.pendingBuyTileId !== null ? getTile(gameState.pendingBuyTileId) : null;
+    gameState.pendingBuyTileId !== null
+      ? getThemedTile(gameState.pendingBuyTileId, gameState.settings.mapThemeId)
+      : null;
 
   const incomingTradesCount = gameState.pendingTrades.filter(
     (t) => t.status === 'PENDING' && t.toPlayerId === playerId
@@ -188,12 +199,18 @@ export function PlayerHUD() {
             <span className="hidden h-3.5 w-px bg-white/15 lg:inline-block" />
             <span className="hidden font-mono text-[11px] text-emerald-300/90 lg:inline">
               T{gameState.turnNumber} · 🏠{gameState.housesRemaining} · 🏨{gameState.hotelsRemaining}
-              {gameState.settings.freeParkingJackpot ? ` · 💎$${gameState.freeParkingPot}` : ''}
+              {gameState.settings.freeParkingJackpot
+                ? ` · 💎${cur}${gameState.freeParkingPot}`
+                : ''}
+              {(gameState.spectators?.length ?? 0) > 0
+                ? ` · 👁️${gameState.spectators.length}`
+                : ''}
             </span>
           </div>
 
-          {/* Right Controls: Mobile Single Camera Toggle / Desktop 3-Mode Pills */}
+          {/* Right Controls: Voice + Mobile/Desktop Camera + Audio + Log */}
           <div className="pointer-events-auto flex items-center gap-1 rounded-xl border border-amber-400/25 bg-[#0c1613]/90 p-1 shadow-xl backdrop-blur-md sm:gap-1.5 sm:p-1.5">
+            <VoiceBar />
             {/* Mobile compact camera cycle button */}
             <button
               type="button"
@@ -239,6 +256,16 @@ export function PlayerHUD() {
 
             <button
               type="button"
+              onClick={() => setAnalyticsModalOpen(true)}
+              aria-label="Open Net Worth Graph & Match Stats"
+              className="mt-micro inline-flex h-8 items-center gap-1 rounded-lg border border-white/10 px-2 text-xs font-semibold text-amber-100 transition hover:bg-white/10"
+            >
+              <BarChart3 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+              <span className="hidden lg:inline">Stats</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setChatOpen(!chatOpen)}
               aria-label="Toggle live chat and transaction log"
               aria-expanded={chatOpen}
@@ -263,6 +290,43 @@ export function PlayerHUD() {
             </button>
           </div>
         </div>
+
+        {/* Breaking City News Market Event + Private Secret Mission Strip */}
+        {(gameState.activeMarketEvent || mySecretMission) && (
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-1.5">
+            {gameState.activeMarketEvent && (
+              <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/50 bg-amber-950/85 px-3 py-1 text-[11px] font-semibold text-amber-100 shadow-lg backdrop-blur-md">
+                <span>{gameState.activeMarketEvent.emoji}</span>
+                <span className="font-extrabold text-amber-300">
+                  {gameState.activeMarketEvent.title}:
+                </span>
+                <span className="hidden sm:inline">{gameState.activeMarketEvent.description}</span>
+                <span className="rounded-full bg-amber-400/20 px-1.5 font-mono text-[10px] font-bold text-amber-200">
+                  {gameState.activeMarketEvent.turnsRemaining}t
+                </span>
+              </div>
+            )}
+
+            {mySecretMission && (
+              <div
+                title={mySecretMission.description}
+                className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-semibold shadow-lg backdrop-blur-md ${
+                  mySecretMission.completed
+                    ? 'border-emerald-400/60 bg-emerald-950/90 text-emerald-200'
+                    : 'border-violet-400/45 bg-violet-950/85 text-violet-100'
+                }`}
+              >
+                <span>🎯</span>
+                <span className="font-bold">{mySecretMission.title}</span>
+                <span className="rounded-full bg-black/40 px-1.5 font-mono text-[10px] font-bold">
+                  {mySecretMission.completed
+                    ? `✓ +${cur}${mySecretMission.reward}`
+                    : `${mySecretMission.progress}/${mySecretMission.target}`}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* MOBILE HORIZONTAL SWIPEABLE PLAYER STRIP (< md) */}
         <div
@@ -423,7 +487,7 @@ export function PlayerHUD() {
                   {BUILDABLE_GROUPS.map((grp) => {
                     const grpTiles = COLOR_GROUP_TILES[grp];
                     const mineInGrp = ownedProps.filter(
-                      (pr) => getTile(pr.tileId).colorGroup === grp
+                      (pr) => getThemedTile(pr.tileId, gameState.settings.mapThemeId).colorGroup === grp
                     );
                     if (mineInGrp.length === 0) return null;
                     const monopoly = mineInGrp.length === grpTiles.length;
@@ -439,7 +503,7 @@ export function PlayerHUD() {
                             key={pr.tileId}
                             type="button"
                             onClick={() => setSelectedTileId(pr.tileId)}
-                            title={`${getTile(pr.tileId).name}${pr.mortgaged ? ' (Mortgaged)' : ''}`}
+                            title={`${getThemedTile(pr.tileId, gameState.settings.mapThemeId).name}${pr.mortgaged ? ' (Mortgaged)' : ''}`}
                             className={`mt-micro h-2.5 w-2 rounded-[2px] border border-black/40 transition hover:scale-125 ${
                               pr.mortgaged ? 'opacity-35' : ''
                             }`}
@@ -452,11 +516,11 @@ export function PlayerHUD() {
 
                   {ownedProps
                     .filter((pr) => {
-                      const t = getTile(pr.tileId);
+                      const t = getThemedTile(pr.tileId, gameState.settings.mapThemeId);
                       return t.type === 'railroad' || t.type === 'utility';
                     })
                     .map((pr) => {
-                      const t = getTile(pr.tileId);
+                      const t = getThemedTile(pr.tileId, gameState.settings.mapThemeId);
                       return (
                         <button
                           key={pr.tileId}
@@ -645,13 +709,70 @@ export function PlayerHUD() {
             </div>
           )}
 
+        {/* Speed Die BUS Choice Prompt */}
+        {isMyTurn && gameState.phase === 'AWAITING_BUS_CHOICE' && gameState.pendingBusOptions && (
+          <div className="pointer-events-auto w-full max-w-md rounded-2xl border border-amber-400/60 bg-[#0d1a16]/96 p-3.5 text-center shadow-2xl backdrop-blur-md">
+            <p className="text-[11px] font-extrabold tracking-wider text-amber-300 uppercase">
+              🚌 Express Bus Rolled! Pick Your Move
+            </p>
+            <div className="mt-2.5 flex items-center justify-center gap-2">
+              {Array.from(
+                new Set([
+                  gameState.pendingBusOptions.d1,
+                  gameState.pendingBusOptions.d2,
+                  gameState.pendingBusOptions.sum,
+                ])
+              ).map((steps) => {
+                const dest = me
+                  ? getThemedTile((me.position + steps) % 40, gameState.settings.mapThemeId)
+                  : null;
+                return (
+                  <button
+                    key={steps}
+                    type="button"
+                    onClick={() => void chooseBusMove(steps)}
+                    className="flex-1 rounded-xl border border-amber-400/45 bg-amber-500/20 px-3 py-2 text-xs font-extrabold text-amber-100 transition hover:bg-amber-400 hover:text-stone-950"
+                  >
+                    <div>+{steps}</div>
+                    {dest && (
+                      <div className="truncate text-[10px] font-semibold opacity-85">
+                        {dest.shortName}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Speed Die Triples Teleport Prompt */}
+        {isMyTurn && gameState.phase === 'AWAITING_SPEED_TELEPORT' && (
+          <div className="pointer-events-auto w-full max-w-md animate-pulse rounded-2xl border-2 border-cyan-400/75 bg-[#091c22]/95 px-4 py-3 text-center shadow-2xl backdrop-blur-md">
+            <p className="text-xs font-extrabold tracking-wider text-cyan-300 uppercase">
+              ⚡ TRIPLES ROLLED! Tap ANY Tile on the 3D Board to Teleport!
+            </p>
+          </div>
+        )}
+
         {/* Primary Action Dock */}
         <div className="pointer-events-auto relative flex w-full max-w-2xl flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-amber-400/30 bg-[#0c1613]/94 px-2.5 py-2 shadow-2xl backdrop-blur-md sm:w-auto sm:gap-2 sm:px-3.5 sm:py-2.5">
           {gameState.lastRoll && (
             <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-black/40 px-2.5 py-1.5 font-mono text-xs text-amber-200">
               <Dices className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
               <span className="font-bold">
-                {gameState.lastRoll.d1}+{gameState.lastRoll.d2}={gameState.lastRoll.total}
+                {gameState.lastRoll.d1}+{gameState.lastRoll.d2}
+                {gameState.lastRoll.speedDie !== undefined && (
+                  <span className="text-yellow-300">
+                    +
+                    {gameState.lastRoll.speedDie === 'BUS'
+                      ? '🚌'
+                      : gameState.lastRoll.speedDie === 'MR_MONOPOLY'
+                        ? '🎩'
+                        : gameState.lastRoll.speedDie}
+                  </span>
+                )}
+                ={gameState.lastRoll.total}
               </span>
               {gameState.lastRoll.isDoubles && (
                 <span className="rounded bg-amber-400/25 px-1 text-[10px] font-bold text-amber-300">
@@ -710,7 +831,7 @@ export function PlayerHUD() {
             </button>
           )}
 
-          {!isMyTurn && activePlayer && gameState.phase !== 'GAME_OVER' && (
+          {!isMyTurn && !spectatorId && activePlayer && gameState.phase !== 'GAME_OVER' && (
             <div className="px-2 py-1 text-center text-xs font-medium text-amber-100/85">
               <span className="font-bold" style={{ color: activePlayer.color }}>
                 {activePlayer.name}
@@ -718,6 +839,27 @@ export function PlayerHUD() {
               &apos;s turn
             </div>
           )}
+
+          {spectatorId && (() => {
+            const mySpec = gameState.spectators?.find((s) => s.id === spectatorId);
+            const queued = Boolean(mySpec?.wantsNextMatch);
+            return (
+              <div className="flex flex-wrap items-center gap-2 px-1">
+                <span className="text-xs font-bold text-sky-300">👁️ Watching Live</span>
+                <button
+                  type="button"
+                  onClick={() => void setSpectatorQueue(!queued)}
+                  className={`mt-micro rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition ${
+                    queued
+                      ? 'border-emerald-400/60 bg-emerald-500/25 text-emerald-200'
+                      : 'border-white/15 bg-white/5 text-white/75 hover:bg-white/10'
+                  }`}
+                >
+                  {queued ? '✓ Queued for Rematch' : '+ Join Next Rematch'}
+                </button>
+              </div>
+            );
+          })()}
 
           <span className="hidden h-5 w-px bg-white/15 sm:inline-block" />
 
@@ -806,13 +948,22 @@ export function PlayerHUD() {
                       #{idx + 1} {TOKEN_META[p.token].glyph} {p.name}
                     </span>
                     <span className="font-mono font-bold text-amber-300">
-                      {p.isBankrupt ? 'BANKRUPT' : `$${p.netWorth.toLocaleString()}`}
+                      {p.isBankrupt ? 'BANKRUPT' : `${cur}${p.netWorth.toLocaleString()}`}
                     </span>
                   </div>
                 ))}
             </div>
 
-            <div className="mt-6 flex gap-2">
+            <button
+              type="button"
+              onClick={() => setAnalyticsModalOpen(true)}
+              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/15 py-2.5 text-xs font-extrabold text-emerald-200 transition hover:bg-emerald-500/25"
+            >
+              <BarChart3 className="h-4 w-4" aria-hidden="true" />
+              View Net Worth Graph &amp; Match Awards
+            </button>
+
+            <div className="mt-3 flex gap-2">
               {me?.isHost && (
                 <button
                   type="button"

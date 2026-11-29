@@ -7,18 +7,76 @@ import {
   getTile,
   isPurchasableTile,
 } from './boardData.js';
-import type { ColorGroup, GameState, PlayerState, PropertyState, TradeOffer } from './types.js';
+import type {
+  ColorGroup,
+  GameState,
+  PlayerState,
+  PropertyState,
+  SpeedDieFace,
+  TradeOffer,
+} from './types.js';
 
 export const GO_SALARY = 200;
 export const JAIL_TILE = 10;
 export const JAIL_BAIL = 50;
 export const TOTAL_HOUSES_BANK = 32;
 export const TOTAL_HOTELS_BANK = 12;
+export const TOTAL_SKYSCRAPERS_BANK = 4;
 
-export function rollServerDice(): { d1: number; d2: number; total: number; isDoubles: boolean } {
+const SPEED_DIE_FACES: readonly SpeedDieFace[] = [1, 2, 3, 'MR_MONOPOLY', 'MR_MONOPOLY', 'BUS'];
+
+export function rollServerDice(speedDieEnabled = false): {
+  d1: number;
+  d2: number;
+  speedDie?: SpeedDieFace;
+  total: number;
+  isDoubles: boolean;
+  isTriples: boolean;
+} {
   const d1 = randomInt(1, 7);
   const d2 = randomInt(1, 7);
-  return { d1, d2, total: d1 + d2, isDoubles: d1 === d2 };
+  const isDoubles = d1 === d2;
+  if (!speedDieEnabled) {
+    return { d1, d2, total: d1 + d2, isDoubles, isTriples: false };
+  }
+  const speedDie = SPEED_DIE_FACES[randomInt(0, SPEED_DIE_FACES.length)];
+  const bonus = typeof speedDie === 'number' ? speedDie : 0;
+  const isTriples = typeof speedDie === 'number' && d1 === d2 && d1 === speedDie;
+  return {
+    d1,
+    d2,
+    speedDie,
+    total: d1 + d2 + bonus,
+    isDoubles,
+    isTriples,
+  };
+}
+
+/**
+ * Official Speed Die Mr. Monopoly jump target:
+ * 1) Next unowned purchasable tile ahead of `fromPos`
+ * 2) If all purchasable tiles are owned, next opponent-owned unmortgaged tile ahead of `fromPos`
+ */
+export function findNextMrMonopolyTarget(
+  state: GameState,
+  playerId: string,
+  fromPos: number
+): { tileId: number; passedGo: boolean } | null {
+  for (let step = 1; step <= 40; step++) {
+    const id = (fromPos + step) % 40;
+    const prop = state.properties[id];
+    if (prop && prop.ownerId === null) {
+      return { tileId: id, passedGo: fromPos + step >= 40 };
+    }
+  }
+  for (let step = 1; step <= 40; step++) {
+    const id = (fromPos + step) % 40;
+    const prop = state.properties[id];
+    if (prop && prop.ownerId && prop.ownerId !== playerId && !prop.mortgaged) {
+      return { tileId: id, passedGo: fromPos + step >= 40 };
+    }
+  }
+  return null;
 }
 
 export function shuffleDeck<T>(items: readonly T[]): T[] {
@@ -112,6 +170,12 @@ export interface ValidationResult {
   reason?: string;
 }
 
+export function getEffectiveBuildCost(state: GameState, baseCost: number, isSkyscraper: boolean): number {
+  const raw = isSkyscraper ? baseCost * 2 : baseCost;
+  const mult = state.activeMarketEvent?.buildCostMultiplier ?? 1;
+  return Math.max(10, Math.round(raw * mult));
+}
+
 export function canBuildStructure(
   state: GameState,
   playerId: string,
@@ -137,12 +201,30 @@ export function canBuildStructure(
   if (groupHasAnyMortgaged(state, tile.colorGroup)) {
     return { valid: false, reason: 'Unmortgage all properties in this color group before building.' };
   }
-  if (prop.houses >= 5) {
-    return { valid: false, reason: 'This property already has a Hotel.' };
+  const maxLevel = state.settings.skyscrapersEnabled ? 6 : 5;
+  if (prop.houses >= maxLevel) {
+    return {
+      valid: false,
+      reason:
+        maxLevel === 6
+          ? 'This property already has a Landmark Skyscraper.'
+          : 'This property already has a Hotel.',
+    };
   }
 
-  if (state.settings.evenBuild) {
-    const groupIds = COLOR_GROUP_TILES[tile.colorGroup];
+  const groupIds = COLOR_GROUP_TILES[tile.colorGroup];
+  if (prop.houses === 5) {
+    const allHotels = groupIds.every((id) => (state.properties[id]?.houses ?? 0) >= 5);
+    if (!allHotels) {
+      return {
+        valid: false,
+        reason: 'Every property in this color set needs a Hotel before building a Skyscraper.',
+      };
+    }
+    if ((state.skyscrapersRemaining ?? 0) <= 0) {
+      return { valid: false, reason: 'No Skyscrapers remaining in the Bank supply.' };
+    }
+  } else if (state.settings.evenBuild) {
     const minHouses = Math.min(...groupIds.map((id) => state.properties[id]?.houses ?? 0));
     if (prop.houses > minHouses) {
       return {
@@ -158,8 +240,11 @@ export function canBuildStructure(
   if (prop.houses === 4 && state.hotelsRemaining <= 0) {
     return { valid: false, reason: 'No Hotels remaining in the Bank supply.' };
   }
-  if (player.cash < tile.houseCost) {
-    return { valid: false, reason: `Insufficient funds (need $${tile.houseCost}).` };
+
+  const isSkyscraper = prop.houses === 5;
+  const cost = getEffectiveBuildCost(state, tile.houseCost, isSkyscraper);
+  if (player.cash < cost) {
+    return { valid: false, reason: `Insufficient funds (need ${cost}).` };
   }
 
   return { valid: true };
@@ -169,18 +254,22 @@ export function applyBuildStructure(
   state: GameState,
   playerId: string,
   tileId: number
-): { ok: boolean; error?: string; isHotel?: boolean; cost?: number } {
+): { ok: boolean; error?: string; isHotel?: boolean; isSkyscraper?: boolean; cost?: number } {
   const check = canBuildStructure(state, playerId, tileId);
   if (!check.valid) return { ok: false, error: check.reason };
 
   const player = getPlayer(state, playerId)!;
   const tile = getTile(tileId);
   const prop = state.properties[tileId];
-  const cost = tile.houseCost!;
+  const isSkyscraper = prop.houses === 5;
+  const isHotel = prop.houses === 4;
+  const cost = getEffectiveBuildCost(state, tile.houseCost!, isSkyscraper);
 
   player.cash -= cost;
-  const isHotel = prop.houses === 4;
-  if (isHotel) {
+  if (isSkyscraper) {
+    prop.houses = 6;
+    state.skyscrapersRemaining = Math.max(0, (state.skyscrapersRemaining ?? TOTAL_SKYSCRAPERS_BANK) - 1);
+  } else if (isHotel) {
     prop.houses = 5;
     state.hotelsRemaining -= 1;
     state.housesRemaining = Math.min(TOTAL_HOUSES_BANK, state.housesRemaining + 4);
@@ -190,7 +279,7 @@ export function applyBuildStructure(
   }
 
   recomputeAllNetWorths(state);
-  return { ok: true, isHotel, cost };
+  return { ok: true, isHotel, isSkyscraper, cost };
 }
 
 export function canSellStructure(
@@ -231,7 +320,7 @@ export function applySellStructure(
   state: GameState,
   playerId: string,
   tileId: number
-): { ok: boolean; error?: string; refund?: number; wasHotel?: boolean } {
+): { ok: boolean; error?: string; refund?: number; wasHotel?: boolean; wasSkyscraper?: boolean } {
   const check = canSellStructure(state, playerId, tileId);
   if (!check.valid) return { ok: false, error: check.reason };
 
@@ -239,10 +328,18 @@ export function applySellStructure(
   const tile = getTile(tileId);
   const prop = state.properties[tileId];
   const halfCost = Math.floor(tile.houseCost! / 2);
+  const wasSkyscraper = prop.houses >= 6;
   const wasHotel = prop.houses === 5;
 
   let refund = halfCost;
-  if (wasHotel) {
+  if (wasSkyscraper) {
+    prop.houses = 5;
+    state.skyscrapersRemaining = Math.min(
+      TOTAL_SKYSCRAPERS_BANK,
+      (state.skyscrapersRemaining ?? 0) + 1
+    );
+    refund = tile.houseCost!; // 50% of 2x build cost
+  } else if (wasHotel) {
     state.hotelsRemaining = Math.min(TOTAL_HOTELS_BANK, state.hotelsRemaining + 1);
     const availableHouses = Math.min(4, state.housesRemaining);
     state.housesRemaining -= availableHouses;
@@ -256,7 +353,7 @@ export function applySellStructure(
 
   player.cash += refund;
   recomputeAllNetWorths(state);
-  return { ok: true, refund, wasHotel };
+  return { ok: true, refund, wasHotel, wasSkyscraper };
 }
 
 export function canMortgageProperty(
@@ -368,24 +465,32 @@ export function calculateRent(
     if (owner?.inJail) return 0;
   }
 
+  const mkt = state.activeMarketEvent;
+
   if (tile.type === 'property' && tile.rent && tile.colorGroup) {
-    if (prop.houses > 0) {
-      return tile.rent[Math.min(5, prop.houses)];
+    let baseRent: number;
+    if (prop.houses >= 6) {
+      baseRent = Math.round(tile.rent[5] * 1.5);
+    } else if (prop.houses > 0) {
+      baseRent = tile.rent[Math.min(5, prop.houses)];
+    } else {
+      const monopoly = hasColorMonopoly(state, prop.ownerId, tile.colorGroup);
+      baseRent = monopoly && state.settings.doubleRentFullSet ? tile.rent[0] * 2 : tile.rent[0];
     }
-    const monopoly = hasColorMonopoly(state, prop.ownerId, tile.colorGroup);
-    return monopoly && state.settings.doubleRentFullSet ? tile.rent[0] * 2 : tile.rent[0];
+    return Math.round(baseRent * (mkt?.rentMultiplier ?? 1));
   }
 
   if (tile.type === 'railroad') {
+    if (mkt?.railroadRentMultiplier === 0) return 0;
     const ownedRailroads = countOwnedInGroup(state, prop.ownerId, 'railroad');
     const base = 25 * Math.pow(2, Math.max(0, ownedRailroads - 1));
-    return base * (cardMultiplier ?? 1);
+    return Math.round(base * (cardMultiplier ?? 1) * (mkt?.railroadRentMultiplier ?? mkt?.rentMultiplier ?? 1));
   }
 
   if (tile.type === 'utility') {
     const ownedUtilities = countOwnedInGroup(state, prop.ownerId, 'utility');
     const mult = cardMultiplier ?? (ownedUtilities >= 2 ? 10 : 4);
-    return Math.max(2, diceTotal) * mult;
+    return Math.round(Math.max(2, diceTotal) * mult * (mkt?.rentMultiplier ?? 1));
   }
 
   return 0;

@@ -2,10 +2,10 @@
 
 import { Building2, ChevronLeft, ChevronRight, Hammer, Landmark, X } from 'lucide-react';
 import { useEffect, useId, useRef } from 'react';
+import { getThemedTile } from '../../network/mapThemes';
 import {
   COLOR_GROUP_HEX,
   COLOR_GROUP_TILES,
-  getTile,
 } from '../../network/types';
 import { useGameStore } from '../../network/useGameStore';
 
@@ -76,7 +76,10 @@ export function TitleDeedModal() {
     };
   }, [setSelectedTileId]);
 
-  const tile = selectedTileId !== null ? getTile(selectedTileId) : null;
+  const tile =
+    selectedTileId !== null
+      ? getThemedTile(selectedTileId, gameState?.settings.mapThemeId)
+      : null;
   const prop = selectedTileId !== null ? gameState?.properties[selectedTileId] : undefined;
   const owner = prop?.ownerId
     ? gameState?.players.find((p) => p.id === prop.ownerId)
@@ -100,6 +103,15 @@ export function TitleDeedModal() {
 
   const evenBuild = gameState?.settings.evenBuild ?? true;
   const allowMortgage = gameState?.settings.allowMortgage ?? true;
+  const skyscrapersEnabled = gameState?.settings.skyscrapersEnabled ?? false;
+  const maxBuildLevel = skyscrapersEnabled ? 6 : 5;
+  const isNextSkyscraper = prop?.houses === 5 && skyscrapersEnabled;
+  const buildCostMult = gameState?.activeMarketEvent?.buildCostMultiplier ?? 1;
+  const nextBuildCost = tile?.houseCost
+    ? Math.max(10, Math.round((isNextSkyscraper ? tile.houseCost * 2 : tile.houseCost) * buildCostMult))
+    : 0;
+  const allHotelsInGroup =
+    groupIds.length > 0 && groupIds.every((id) => (gameState?.properties[id]?.houses ?? 0) >= 5);
 
   const canBuild =
     Boolean(
@@ -108,10 +120,12 @@ export function TitleDeedModal() {
         tile?.houseCost &&
         ownsFullMonopoly &&
         !groupAnyMortgaged &&
-        prop.houses < 5 &&
-        (!evenBuild || prop.houses === minHouses) &&
+        prop.houses < maxBuildLevel &&
+        (isNextSkyscraper
+          ? allHotelsInGroup && (gameState?.skyscrapersRemaining ?? 0) > 0
+          : !evenBuild || prop.houses === minHouses) &&
         me &&
-        me.cash >= tile.houseCost &&
+        me.cash >= nextBuildCost &&
         gameState?.phase !== 'AUCTION'
     );
   const canSell = Boolean(
@@ -317,7 +331,11 @@ export function TitleDeedModal() {
                       className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 py-2 text-xs font-bold text-stone-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-35"
                     >
                       <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
-                      {prop.houses === 4 ? `Build Hotel ($${tile.houseCost})` : `Build House ($${tile.houseCost})`}
+                      {prop.houses >= 5
+                        ? `Skyscraper (${nextBuildCost})`
+                        : prop.houses === 4
+                          ? `Build Hotel (${nextBuildCost})`
+                          : `Build House (${nextBuildCost})`}
                     </button>
                     <button
                       type="button"
@@ -326,7 +344,7 @@ export function TitleDeedModal() {
                       className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-100 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-35"
                     >
                       <Hammer className="h-3.5 w-3.5" aria-hidden="true" />
-                      Sell (+${Math.floor((tile.houseCost ?? 0) / 2)})
+                      Sell (+{prop.houses >= 6 ? tile.houseCost : Math.floor((tile.houseCost ?? 0) / 2)})
                     </button>
                   </div>
                 )}

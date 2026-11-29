@@ -1,12 +1,13 @@
 'use client';
 
-import { ArrowLeftRight, Check, X } from 'lucide-react';
+import { ArrowLeftRight, Check, Repeat2, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { getThemedTile } from '../../network/mapThemes';
 import {
   COLOR_GROUP_HEX,
   COLOR_GROUP_TILES,
-  getTile,
   TOKEN_META,
+  type TradeOffer,
 } from '../../network/types';
 import { useGameStore } from '../../network/useGameStore';
 
@@ -16,22 +17,38 @@ export function TradeModal() {
 
   const tradeModalOpen = useGameStore((s) => s.tradeModalOpen);
   const setTradeModalOpen = useGameStore((s) => s.setTradeModalOpen);
+  const setTradePreviewTiles = useGameStore((s) => s.setTradePreviewTiles);
   const gameState = useGameStore((s) => s.gameState);
   const playerId = useGameStore((s) => s.playerId);
 
   const proposeTrade = useGameStore((s) => s.proposeTrade);
+  const counterTrade = useGameStore((s) => s.counterTrade);
   const acceptTrade = useGameStore((s) => s.acceptTrade);
   const declineTrade = useGameStore((s) => s.declineTrade);
   const cancelTrade = useGameStore((s) => s.cancelTrade);
 
   const [tab, setTab] = useState<'propose' | 'pending'>('propose');
   const [targetPlayerId, setTargetPlayerId] = useState('');
+  const [counterOfId, setCounterOfId] = useState<string | null>(null);
+  const [note, setNote] = useState('');
   const [offerCash, setOfferCash] = useState(0);
   const [requestCash, setRequestCash] = useState(0);
   const [offerTileIds, setOfferTileIds] = useState<number[]>([]);
   const [requestTileIds, setRequestTileIds] = useState<number[]>([]);
   const [offerJailCards, setOfferJailCards] = useState(0);
   const [requestJailCards, setRequestJailCards] = useState(0);
+
+  const getTile = (id: number) => getThemedTile(id, gameState?.settings.mapThemeId);
+
+  // Sync live 3D board highlight preview whenever editing a trade
+  useEffect(() => {
+    if (tradeModalOpen && tab === 'propose') {
+      setTradePreviewTiles(offerTileIds, requestTileIds);
+    } else {
+      setTradePreviewTiles([], []);
+    }
+    return () => setTradePreviewTiles([], []);
+  }, [tradeModalOpen, tab, offerTileIds, requestTileIds, setTradePreviewTiles]);
 
   const opponents = useMemo(
     () =>
@@ -121,18 +138,46 @@ export function TradeModal() {
     setter(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   };
 
+  const startCounterOffer = (tr: TradeOffer) => {
+    setCounterOfId(tr.id);
+    setTargetPlayerId(tr.fromPlayerId);
+    // Flip original offer so recipient edits what they give vs want back
+    setOfferCash(tr.requestCash);
+    setRequestCash(tr.offerCash);
+    setOfferTileIds([...tr.requestTileIds]);
+    setRequestTileIds([...tr.offerTileIds]);
+    setOfferJailCards(tr.requestJailCards);
+    setRequestJailCards(tr.offerJailCards);
+    setNote('');
+    setTab('propose');
+  };
+
   const handleSubmit = async () => {
     if (!target) return;
-    const res = await proposeTrade({
-      toPlayerId: target.id,
-      offerCash,
-      requestCash,
-      offerTileIds,
-      requestTileIds,
-      offerJailCards,
-      requestJailCards,
-    });
+    const res = counterOfId
+      ? await counterTrade({
+          originalTradeId: counterOfId,
+          offerCash,
+          requestCash,
+          offerTileIds,
+          requestTileIds,
+          offerJailCards,
+          requestJailCards,
+          note: note.trim() || undefined,
+        })
+      : await proposeTrade({
+          toPlayerId: target.id,
+          offerCash,
+          requestCash,
+          offerTileIds,
+          requestTileIds,
+          offerJailCards,
+          requestJailCards,
+          note: note.trim() || undefined,
+        });
     if (res.ok) {
+      setCounterOfId(null);
+      setNote('');
       setOfferCash(0);
       setRequestCash(0);
       setOfferTileIds([]);
@@ -417,19 +462,33 @@ export function TradeModal() {
                 </div>
 
                 <div className="flex justify-end gap-2 pt-2">
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={note}
+                    onChange={(e) => setNote(e.target.value)}
+                    placeholder="Optional negotiation note (e.g. Throw in 100?)"
+                    className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-base text-white placeholder:text-white/35 focus:border-amber-400 focus:outline-none sm:text-xs"
+                  />
                   <button
                     type="button"
-                    onClick={() => dialogRef.current?.close()}
+                    onClick={() => {
+                      if (counterOfId) {
+                        setCounterOfId(null);
+                      } else {
+                        dialogRef.current?.close();
+                      }
+                    }}
                     className="rounded-xl border border-white/15 px-4 py-2 text-xs font-semibold text-white/75 hover:bg-white/10"
                   >
-                    Cancel
+                    {counterOfId ? 'Cancel Counter' : 'Cancel'}
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleSubmit()}
                     className="rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 px-5 py-2 text-xs font-bold text-stone-950 shadow hover:brightness-110"
                   >
-                    Send Trade Proposal
+                    {counterOfId ? 'Send Counter-Offer' : 'Send Trade Proposal'}
                   </button>
                 </div>
               </div>
@@ -458,9 +517,15 @@ export function TradeModal() {
                           <strong style={{ color: to?.color }}>{to?.name}</strong>
                         </span>
                         <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">
-                          PENDING
+                          {tr.revision && tr.revision > 1 ? `COUNTER v${tr.revision}` : 'PENDING'}
                         </span>
                       </div>
+
+                      {tr.note && (
+                        <p className="mt-2 rounded-lg border border-amber-400/20 bg-amber-500/10 px-2.5 py-1.5 text-[11px] italic text-amber-100">
+                          &ldquo;{tr.note}&rdquo;
+                        </p>
+                      )}
 
                       <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
                         <div>
@@ -503,7 +568,7 @@ export function TradeModal() {
                         </div>
                       </div>
 
-                      <div className="mt-3 flex justify-end gap-2">
+                      <div className="mt-3 flex flex-wrap justify-end gap-2">
                         {isRecipient && (
                           <>
                             <button
@@ -512,6 +577,14 @@ export function TradeModal() {
                               className="rounded-lg border border-rose-400/40 px-3 py-1.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/20"
                             >
                               Decline
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => startCounterOffer(tr)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-amber-400/45 bg-amber-500/15 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+                            >
+                              <Repeat2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              Counter-Offer
                             </button>
                             <button
                               type="button"

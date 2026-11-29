@@ -5,6 +5,7 @@ import { CuboidCollider, RigidBody, type RapierRigidBody } from '@react-three/ra
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { tabletopAudio } from '../../audio/tabletopAudio';
+import type { SpeedDieFace } from '../../network/types';
 import { useGameStore } from '../../network/useGameStore';
 import { getBoardTextureBundle } from './proceduralTextures';
 
@@ -15,8 +16,19 @@ const WORLD_UP = new THREE.Vector3(0, 1, 0);
 /**
  * Three.js BoxGeometry face material order:
  * 0:+X -> 3, 1:-X -> 4, 2:+Y -> 1, 3:-Y -> 6, 4:+Z -> 2, 5:-Z -> 5 (opposite faces sum to 7)
+ * Speed Die mapping uses the exact same 1..6 slot indices:
+ *   1 -> '1', 2 -> '2', 3 -> '3', 4 -> 'MR_MONOPOLY', 5 -> 'MR_MONOPOLY', 6 -> 'BUS'
  */
 const BOX_FACE_VALUES = [3, 4, 1, 6, 2, 5] as const;
+
+function speedFaceToSlot(face?: SpeedDieFace): number {
+  if (face === 1) return 1;
+  if (face === 2) return 2;
+  if (face === 3) return 3;
+  if (face === 'MR_MONOPOLY') return 4;
+  if (face === 'BUS') return 6;
+  return 1;
+}
 
 const FACE_LOCAL_NORMALS: Record<number, THREE.Vector3> = {
   1: new THREE.Vector3(0, 1, 0),
@@ -53,28 +65,40 @@ function computeFaceUpQuaternion(currentQuat: THREE.Quaternion, faceValue: numbe
 
 export function PhysicsDice() {
   const lastRoll = useGameStore((s) => s.gameState?.lastRoll);
+  const speedDieEnabled = useGameStore((s) => Boolean(s.gameState?.settings.speedDieEnabled));
+  const mapThemeId = useGameStore((s) => s.gameState?.settings.mapThemeId ?? 'metropolis');
   const markDiceSettled = useGameStore((s) => s.markDiceSettled);
-  const { diceFaces } = useMemo(() => getBoardTextureBundle(), []);
+  const { diceFaces, speedDiceFaces } = useMemo(
+    () => getBoardTextureBundle(mapThemeId),
+    [mapThemeId]
+  );
 
   const die1BodyRef = useRef<RapierRigidBody>(null);
   const die2BodyRef = useRef<RapierRigidBody>(null);
+  const speedBodyRef = useRef<RapierRigidBody>(null);
 
   const rollAnimRef = useRef<{
     rollId: string;
     d1: number;
     d2: number;
+    speedSlot: number;
+    hasSpeed: boolean;
     startedAt: number;
     settled: boolean;
     qTarget1: THREE.Quaternion | null;
     qTarget2: THREE.Quaternion | null;
+    qTargetS: THREE.Quaternion | null;
   }>({
     rollId: '',
     d1: 6,
     d2: 6,
+    speedSlot: 1,
+    hasSpeed: false,
     startedAt: 0,
     settled: true,
     qTarget1: null,
     qTarget2: null,
+    qTargetS: null,
   });
 
   const dieMaterials = useMemo(() => {
@@ -90,10 +114,21 @@ export function PhysicsDice() {
     });
   }, [diceFaces]);
 
+  const speedDieMaterials = useMemo(() => {
+    return BOX_FACE_VALUES.map((faceVal) => {
+      const tex = speedDiceFaces[faceVal - 1];
+      return new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: 0.24,
+        metalness: 0.22,
+      });
+    });
+  }, [speedDiceFaces]);
+
   useEffect(() => {
     if (!lastRoll || lastRoll.rollId === rollAnimRef.current.rollId) return;
 
-    const { rollId, d1, d2 } = lastRoll;
+    const { rollId, d1, d2, speedDie } = lastRoll;
     const s1 = hashSeed(rollId + '_1');
     const s2 = hashSeed(rollId + '_2');
     const s3 = hashSeed(rollId + '_3');
@@ -103,16 +138,20 @@ export function PhysicsDice() {
       rollId,
       d1,
       d2,
+      speedSlot: speedFaceToSlot(speedDie),
+      hasSpeed: Boolean(speedDie !== undefined),
       startedAt: performance.now(),
       settled: false,
       qTarget1: null,
       qTarget2: null,
+      qTargetS: null,
     };
 
     tabletopAudio.playDiceRattle();
 
     const b1 = die1BodyRef.current;
     const b2 = die2BodyRef.current;
+    const bs = speedBodyRef.current;
     if (b1 && b2) {
       b1.wakeUp();
       b2.wakeUp();
@@ -136,6 +175,17 @@ export function PhysicsDice() {
       b2.setAngvel({ x: -12 - s4 * 7, y: -9 - s1 * 6, z: 11 + s2 * 7 }, true);
     }
 
+    if (bs && speedDie !== undefined) {
+      bs.wakeUp();
+      bs.setTranslation({ x: (s2 - 0.5) * 0.8, y: 2.95, z: 1.15 + (s3 - 0.5) * 0.4 }, true);
+      const qInitS = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(s3 * Math.PI * 2, s4 * Math.PI * 2, s1 * Math.PI * 2)
+      );
+      bs.setRotation({ x: qInitS.x, y: qInitS.y, z: qInitS.z, w: qInitS.w }, true);
+      bs.setLinvel({ x: (s1 - 0.5) * 2.8, y: -2.1, z: -2.2 - s4 * 1.4 }, true);
+      bs.setAngvel({ x: 13 + s3 * 6, y: -11 - s2 * 6, z: 9 + s1 * 7 }, true);
+    }
+
     const safeguard = setTimeout(() => {
       if (rollAnimRef.current.rollId === rollId && !rollAnimRef.current.settled) {
         rollAnimRef.current.settled = true;
@@ -152,6 +202,7 @@ export function PhysicsDice() {
 
     const b1 = die1BodyRef.current;
     const b2 = die2BodyRef.current;
+    const bs = speedBodyRef.current;
     if (!b1 || !b2) return;
 
     const elapsed = (performance.now() - anim.startedAt) / 1000;
@@ -159,15 +210,16 @@ export function PhysicsDice() {
 
     if (elapsed < 0.78) return;
 
-    const guide = (body: RapierRigidBody, faceValue: number, slot: 1 | 2) => {
+    const guide = (body: RapierRigidBody, faceValue: number, slot: 1 | 2 | 3) => {
       const r = body.rotation();
       const qCurr = new THREE.Quaternion(r.x, r.y, r.z, r.w);
 
-      let qTarget = slot === 1 ? anim.qTarget1 : anim.qTarget2;
+      let qTarget = slot === 1 ? anim.qTarget1 : slot === 2 ? anim.qTarget2 : anim.qTargetS;
       if (!qTarget) {
         qTarget = computeFaceUpQuaternion(qCurr, faceValue);
         if (slot === 1) anim.qTarget1 = qTarget;
-        else anim.qTarget2 = qTarget;
+        else if (slot === 2) anim.qTarget2 = qTarget;
+        else anim.qTargetS = qTarget;
       }
 
       const blend = 1 - Math.exp(-12 * delta);
@@ -183,6 +235,7 @@ export function PhysicsDice() {
 
     guide(b1, anim.d1, 1);
     guide(b2, anim.d2, 2);
+    if (bs && anim.hasSpeed) guide(bs, anim.speedSlot, 3);
 
     if (elapsed >= 1.46) {
       const lock = (body: RapierRigidBody, qTarget: THREE.Quaternion | null) => {
@@ -203,6 +256,7 @@ export function PhysicsDice() {
       };
       lock(b1, anim.qTarget1);
       lock(b2, anim.qTarget2);
+      if (bs && anim.hasSpeed) lock(bs, anim.qTargetS);
       anim.settled = true;
       markDiceSettled(anim.rollId);
     }
@@ -227,7 +281,7 @@ export function PhysicsDice() {
 
       <RigidBody
         ref={die1BodyRef}
-        position={[-0.65, DIE_HALF + 0.02, 0.25]}
+        position={[-0.65, DIE_HALF + 0.025, 0.25]}
         colliders="cuboid"
         restitution={0.44}
         friction={0.48}
@@ -242,7 +296,7 @@ export function PhysicsDice() {
 
       <RigidBody
         ref={die2BodyRef}
-        position={[0.65, DIE_HALF + 0.02, -0.25]}
+        position={[0.65, DIE_HALF + 0.025, -0.25]}
         colliders="cuboid"
         restitution={0.44}
         friction={0.48}
@@ -254,6 +308,24 @@ export function PhysicsDice() {
           <boxGeometry args={[DIE_SIZE, DIE_SIZE, DIE_SIZE]} />
         </mesh>
       </RigidBody>
+
+      {/* 3rd Gleaming Gold Speed Die (when Speed Die Turbo Mode is enabled) */}
+      {speedDieEnabled && (
+        <RigidBody
+          ref={speedBodyRef}
+          position={[0, DIE_HALF + 0.025, 0.85]}
+          colliders="cuboid"
+          restitution={0.44}
+          friction={0.48}
+          linearDamping={0.35}
+          angularDamping={0.25}
+          onCollisionEnter={handleImpact}
+        >
+          <mesh castShadow receiveShadow material={speedDieMaterials}>
+            <boxGeometry args={[DIE_SIZE * 0.96, DIE_SIZE * 0.96, DIE_SIZE * 0.96]} />
+          </mesh>
+        </RigidBody>
+      )}
     </group>
   );
 }

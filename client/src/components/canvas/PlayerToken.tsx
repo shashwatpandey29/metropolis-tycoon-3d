@@ -7,7 +7,11 @@ import { tabletopAudio } from '../../audio/tabletopAudio';
 import type { PlayerState, TokenType } from '../../network/types';
 import { useGameStore } from '../../network/useGameStore';
 import { getTokenSlotPosition, tokenWorldPositions } from './boardGeometry';
-import { createPlayerBadgeTexture, getBoardTextureBundle } from './proceduralTextures';
+import {
+  createEmoteBubbleTexture,
+  createPlayerBadgeTexture,
+  getBoardTextureBundle,
+} from './proceduralTextures';
 
 const TOKEN_FINISH: Record<
   TokenType,
@@ -19,6 +23,10 @@ const TOKEN_FINISH: Record<
   scottie_dog: { color: '#d2dbe6', metalness: 0.76, roughness: 0.22 },
   thimble: { color: '#f3e6cc', metalness: 0.78, roughness: 0.2 },
   wheelbarrow: { color: '#e6a063', metalness: 0.78, roughness: 0.22 },
+  golden_crown: { color: '#fde047', metalness: 0.82, roughness: 0.16 },
+  vintage_biplane: { color: '#e2e8f0', metalness: 0.82, roughness: 0.18 },
+  luxury_yacht: { color: '#f8fafc', metalness: 0.72, roughness: 0.2 },
+  cyber_drone: { color: '#38bdf8', metalness: 0.78, roughness: 0.2 },
 };
 
 function DieCastSculpture({ token }: { token: TokenType }) {
@@ -208,6 +216,142 @@ function DieCastSculpture({ token }: { token: TokenType }) {
           ))}
         </group>
       );
+
+    case 'golden_crown':
+      return (
+        <group position={[0, 0.05, 0]}>
+          {/* Sovereign crown base band */}
+          <mesh position={[0, 0.08, 0]} castShadow>
+            <cylinderGeometry args={[0.175, 0.15, 0.11, 24]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          {/* Velvet inner dome */}
+          <mesh position={[0, 0.13, 0]}>
+            <sphereGeometry args={[0.135, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2]} />
+            <meshStandardMaterial color="#b91c1c" roughness={0.65} metalness={0.1} />
+          </mesh>
+          {/* 5 Golden Crown Spires + Jewel Orb Tips */}
+          {[0, 1, 2, 3, 4].map((idx) => {
+            const a = (idx / 5) * Math.PI * 2;
+            const x = Math.cos(a) * 0.145;
+            const z = Math.sin(a) * 0.145;
+            return (
+              <group key={idx} position={[x, 0.19, z]}>
+                <mesh castShadow>
+                  <coneGeometry args={[0.042, 0.14, 4]} />
+                  <meshStandardMaterial {...matProps} />
+                </mesh>
+                <mesh position={[0, 0.078, 0]}>
+                  <sphereGeometry args={[0.024, 10, 10]} />
+                  <meshStandardMaterial
+                    color={idx % 2 === 0 ? '#ef4444' : '#38bdf8'}
+                    emissive={idx % 2 === 0 ? '#ef4444' : '#38bdf8'}
+                    emissiveIntensity={0.6}
+                  />
+                </mesh>
+              </group>
+            );
+          })}
+        </group>
+      );
+
+    case 'vintage_biplane':
+      return (
+        <group position={[0, 0.08, 0]}>
+          {/* Fuselage */}
+          <mesh position={[0, 0.11, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <cylinderGeometry args={[0.055, 0.03, 0.42, 16]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          {/* Lower & Upper Wings */}
+          <mesh position={[0, 0.08, 0.04]} castShadow>
+            <boxGeometry args={[0.42, 0.02, 0.11]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.19, 0.05]} castShadow>
+            <boxGeometry args={[0.44, 0.02, 0.11]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          {/* Wing struts */}
+          {[-0.14, 0.14].map((sx, idx) => (
+            <mesh key={idx} position={[sx, 0.135, 0.045]}>
+              <cylinderGeometry args={[0.008, 0.008, 0.11, 6]} />
+              <meshStandardMaterial color="#d4aa52" metalness={0.6} roughness={0.25} />
+            </mesh>
+          ))}
+          {/* Tailfin */}
+          <mesh position={[0, 0.16, -0.18]} castShadow>
+            <boxGeometry args={[0.02, 0.1, 0.08]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          {/* Gold Propeller */}
+          <mesh position={[0, 0.11, 0.22]}>
+            <boxGeometry args={[0.16, 0.022, 0.015]} />
+            <meshStandardMaterial color="#f59e0b" metalness={0.7} roughness={0.22} />
+          </mesh>
+        </group>
+      );
+
+    case 'luxury_yacht':
+      return (
+        <group position={[0, 0.05, 0]}>
+          {/* Sleek stepped yacht hull */}
+          <mesh position={[0, 0.06, -0.02]} castShadow>
+            <boxGeometry args={[0.19, 0.09, 0.38]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.06, 0.22]} rotation={[0, Math.PI / 4, 0]} castShadow>
+            <boxGeometry args={[0.135, 0.09, 0.135]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          {/* Smoked glass cabin & upper sun deck */}
+          <mesh position={[0, 0.135, -0.04]} castShadow>
+            <boxGeometry args={[0.15, 0.075, 0.24]} />
+            <meshStandardMaterial color="#0284c7" roughness={0.18} metalness={0.4} />
+          </mesh>
+          <mesh position={[0, 0.195, -0.06]} castShadow>
+            <boxGeometry args={[0.13, 0.055, 0.16]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          {/* Gold Radar Mast */}
+          <mesh position={[0, 0.27, -0.08]}>
+            <cylinderGeometry args={[0.01, 0.016, 0.11, 8]} />
+            <meshStandardMaterial color="#f5cb5c" metalness={0.7} roughness={0.22} />
+          </mesh>
+        </group>
+      );
+
+    case 'cyber_drone':
+      return (
+        <group position={[0, 0.12, 0]}>
+          {/* Central obsidian core */}
+          <mesh position={[0, 0.08, 0]} castShadow>
+            <octahedronGeometry args={[0.11, 0]} />
+            <meshStandardMaterial color="#1e293b" metalness={0.5} roughness={0.25} />
+          </mesh>
+          {/* Neon Hover Ring */}
+          <mesh position={[0, 0.08, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.16, 0.018, 10, 24]} />
+            <meshBasicMaterial color="#22d3ee" toneMapped={false} />
+          </mesh>
+          {/* 4 Rotor Pods */}
+          {[
+            [-0.14, 0.11, -0.14],
+            [0.14, 0.11, -0.14],
+            [-0.14, 0.11, 0.14],
+            [0.14, 0.11, 0.14],
+          ].map(([rx, ry, rz], idx) => (
+            <mesh key={idx} position={[rx, ry, rz]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.052, 0.012, 8, 16]} />
+              <meshStandardMaterial
+                color="#c084fc"
+                emissive="#a855f7"
+                emissiveIntensity={0.8}
+              />
+            </mesh>
+          ))}
+        </group>
+      );
   }
 }
 
@@ -218,10 +362,40 @@ interface SingleTokenProps {
   isActive: boolean;
 }
 
+function FloatingEmoteBubble({ emote, y }: { emote: string; y: number }) {
+  const spriteRef = useRef<THREE.Sprite>(null);
+  const texture = useMemo(() => createEmoteBubbleTexture(emote), [emote]);
+
+  useEffect(() => {
+    return () => {
+      texture.dispose();
+    };
+  }, [texture]);
+
+  useFrame(({ clock }) => {
+    const sp = spriteRef.current;
+    if (!sp) return;
+    const t = clock.getElapsedTime();
+    sp.position.y = y + Math.sin(t * 7) * 0.08;
+    const s = 0.78 + Math.sin(t * 9) * 0.05;
+    sp.scale.set(s, s, 1);
+  });
+
+  return (
+    <sprite ref={spriteRef} position={[0, y, 0]} scale={[0.78, 0.78, 1]} renderOrder={15}>
+      <spriteMaterial map={texture} transparent depthWrite={false} toneMapped={false} />
+    </sprite>
+  );
+}
+
 export function PlayerToken({ player, slotIndex, totalOnTile, isActive }: SingleTokenProps) {
   const groupRef = useRef<THREE.Group>(null);
   const lastRoll = useGameStore((s) => s.gameState?.lastRoll);
   const diceSettledRollId = useGameStore((s) => s.diceSettledRollId);
+  const activeEmote = useGameStore((s) => s.activeEmotes[player.id]);
+  const isSpeaking = useGameStore((s) =>
+    s.voicePeers.some((vp) => vp.participantId === player.id && vp.speaking && !vp.muted)
+  );
 
   const [targetX, targetZ] = getTokenSlotPosition(
     player.position,
@@ -389,11 +563,15 @@ export function PlayerToken({ player, slotIndex, totalOnTile, isActive }: Single
           />
         </mesh>
 
-        {/* Ground halo glow when this character is the active turn */}
-        {isActive && (
+        {/* Ground halo glow when this character is the active turn or speaking in voice chat */}
+        {(isActive || isSpeaking) && (
           <mesh position={[0, 0.008, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <ringGeometry args={[0.28, 0.35, 28]} />
-            <meshBasicMaterial color="#fde047" transparent opacity={0.88} />
+            <ringGeometry args={[0.28, isSpeaking ? 0.39 : 0.35, 28]} />
+            <meshBasicMaterial
+              color={isSpeaking ? '#34d399' : '#fde047'}
+              transparent
+              opacity={0.92}
+            />
           </mesh>
         )}
 
@@ -411,6 +589,9 @@ export function PlayerToken({ player, slotIndex, totalOnTile, isActive }: Single
           toneMapped={false}
         />
       </sprite>
+
+      {/* Bouncing 3D speech-bubble emote above nameplate */}
+      {activeEmote && <FloatingEmoteBubble emote={activeEmote.emote} y={badgeY + 0.62} />}
     </group>
   );
 }

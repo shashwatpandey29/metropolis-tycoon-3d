@@ -1,6 +1,6 @@
 import type { CardDefinition, ColorGroup, TileDefinition, TokenType } from './types.js';
 
-export const ALL_TOKENS: TokenType[] = [
+export const BASE_TOKENS: TokenType[] = [
   'top_hat',
   'roadster',
   'battleship',
@@ -8,6 +8,15 @@ export const ALL_TOKENS: TokenType[] = [
   'thimble',
   'wheelbarrow',
 ];
+
+export const PRESTIGE_TOKENS: TokenType[] = [
+  'golden_crown',
+  'vintage_biplane',
+  'luxury_yacht',
+  'cyber_drone',
+];
+
+export const ALL_TOKENS: TokenType[] = [...BASE_TOKENS, ...PRESTIGE_TOKENS];
 
 export const PLAYER_COLORS: string[] = [
   '#e0b44c', // Polished Brass Gold

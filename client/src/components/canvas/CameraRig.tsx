@@ -41,10 +41,22 @@ export function CameraRig() {
   const activePlayerId = useGameStore((s) => s.gameState?.activePlayerId);
   const lastRollId = useGameStore((s) => s.gameState?.lastRoll?.rollId ?? null);
   const diceSettledRollId = useGameStore((s) => s.diceSettledRollId);
+  const cameraShakeSignal = useGameStore((s) => s.cameraShakeSignal);
 
   const desiredPos = useRef(DESKTOP_OVERVIEW_POS.clone());
   const desiredTarget = useRef(DESKTOP_OVERVIEW_TARGET.clone());
   const userDraggingRef = useRef(false);
+  const shakeRef = useRef({ id: 0, start: 0, intensity: 0 });
+
+  useEffect(() => {
+    if (cameraShakeSignal.id > shakeRef.current.id && cameraShakeSignal.intensity > 0) {
+      shakeRef.current = {
+        id: cameraShakeSignal.id,
+        start: performance.now(),
+        intensity: Math.min(0.35, cameraShakeSignal.intensity),
+      };
+    }
+  }, [cameraShakeSignal]);
 
   const aspect = size.height > 0 ? size.width / size.height : 1.6;
   const isPortrait = aspect < 0.95;
@@ -135,6 +147,19 @@ export function CameraRig() {
 
     camera.position.lerp(desiredPos.current, damp);
     controls.target.lerp(desiredTarget.current, damp);
+
+    // Subtle damped camera punch on major rents, hotel/skyscraper slams, or jail arrests
+    if (shakeRef.current.intensity > 0) {
+      const elapsed = (performance.now() - shakeRef.current.start) / 1000;
+      if (elapsed < 0.42) {
+        const decay = Math.exp(-9.5 * elapsed) * shakeRef.current.intensity;
+        camera.position.x += Math.sin(elapsed * 58) * decay;
+        camera.position.y += Math.cos(elapsed * 47) * decay * 0.7;
+      } else {
+        shakeRef.current.intensity = 0;
+      }
+    }
+
     controls.update();
   });
 

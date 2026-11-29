@@ -1,10 +1,18 @@
+export type MapThemeId = 'metropolis' | 'neon_tokyo' | 'royal_india' | 'monte_carlo';
+
+export type SpeedDieFace = 1 | 2 | 3 | 'MR_MONOPOLY' | 'BUS';
+
 export type TokenType =
   | 'top_hat'
   | 'roadster'
   | 'battleship'
   | 'scottie_dog'
   | 'thimble'
-  | 'wheelbarrow';
+  | 'wheelbarrow'
+  | 'golden_crown'
+  | 'vintage_biplane'
+  | 'luxury_yacht'
+  | 'cyber_drone';
 
 export type ColorGroup =
   | 'brown'
@@ -67,11 +75,14 @@ export interface PlayerState {
   disconnectedAt: number | null;
   isHost: boolean;
   netWorth: number;
+  profileId?: string;
 }
 
 export type GamePhase =
   | 'LOBBY'
   | 'AWAITING_ROLL'
+  | 'AWAITING_BUS_CHOICE'
+  | 'AWAITING_SPEED_TELEPORT'
   | 'AWAITING_BUY_DECISION'
   | 'AUCTION'
   | 'AWAITING_DEBT_RESOLUTION'
@@ -106,14 +117,93 @@ export interface TradeOffer {
   requestTileIds: number[];
   offerJailCards: number;
   requestJailCards: number;
+  revision?: number;
+  note?: string;
   status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
   createdAt: number;
+}
+
+export interface SpectatorState {
+  id: string;
+  name: string;
+  joinedAt: number;
+  wantsNextMatch: boolean;
+}
+
+export interface VoicePeer {
+  socketId: string;
+  participantId: string;
+  name: string;
+  color: string;
+  muted: boolean;
+  speaking: boolean;
+}
+
+export interface ActiveMarketEvent {
+  id: string;
+  title: string;
+  description: string;
+  emoji: string;
+  turnsRemaining: number;
+  rentMultiplier?: number;
+  railroadRentMultiplier?: number;
+  buildCostMultiplier?: number;
+  taxMultiplier?: number;
+  goSalaryBonus?: number;
+}
+
+export interface SecretMission {
+  id: string;
+  title: string;
+  description: string;
+  reward: number;
+  kind:
+    | 'RAIL_BARON'
+    | 'LANDLORD_MOGUL'
+    | 'ARCHITECT'
+    | 'HIGH_ROLLER'
+    | 'DEAL_BROKER'
+    | 'MONOPOLIST';
+  target: number;
+  progress: number;
+  completed: boolean;
+}
+
+export interface PlayerMatchStats {
+  rentCollected: number;
+  rentPaid: number;
+  biggestSingleRent: number;
+  jailVisits: number;
+  auctionsWon: number;
+  tradesCompleted: number;
+  structuresBuilt: number;
+  missionsCompleted: number;
+}
+
+export interface TurnHistoryPoint {
+  turn: number;
+  netWorths: Record<string, number>;
+}
+
+export interface PlayerProfile {
+  profileId: string;
+  displayName: string;
+  gamesPlayed: number;
+  wins: number;
+  lifetimeRentCollected: number;
+  lifetimeTradesCompleted: number;
+  highestNetWorth: number;
+  biggestSingleRent: number;
+  unlockedTokens: TokenType[];
+  updatedAt: number;
 }
 
 export interface DiceRollEvent {
   rollId: string;
   d1: number;
   d2: number;
+  speedDie?: SpeedDieFace;
+  isTriples?: boolean;
   total: number;
   isDoubles: boolean;
   playerId: string;
@@ -141,6 +231,47 @@ export interface PendingDebt {
   amount: number;
   reason: string;
 }
+
+export type FxEvent =
+  | {
+      id: string;
+      kind: 'CASH_TRANSFER';
+      fromId: string | 'BANK';
+      toId: string | 'BANK';
+      amount: number;
+      tileId: number;
+      label?: string;
+      timestamp: number;
+    }
+  | {
+      id: string;
+      kind: 'JAIL_SLAM';
+      playerId: string;
+      timestamp: number;
+    }
+  | {
+      id: string;
+      kind: 'JACKPOT_BURST';
+      playerId: string;
+      amount: number;
+      tileId: number;
+      label?: string;
+      timestamp: number;
+    }
+  | {
+      id: string;
+      kind: 'STRUCTURE_SLAM';
+      playerId: string;
+      tileId: number;
+      level: number;
+      timestamp: number;
+    }
+  | {
+      id: string;
+      kind: 'BANKRUPTCY_SPOTLIGHT';
+      playerId: string;
+      timestamp: number;
+    };
 
 export type LogEntryType =
   | 'roll'
@@ -170,6 +301,8 @@ export interface LogEntry {
 export interface RoomSettings {
   roomName: string;
   isPublic: boolean;
+  mapThemeId: MapThemeId;
+  speedDieEnabled: boolean;
   startingCash: number;
   /** Seconds per turn; 0 = Unlimited */
   turnTimerSeconds: number;
@@ -180,6 +313,10 @@ export interface RoomSettings {
   auctionsEnabled: boolean;
   noRentInJail: boolean;
   allowMortgage: boolean;
+  dynamicEconomy: boolean;
+  skyscrapersEnabled: boolean;
+  secretMissions: boolean;
+  unlockAllTokens: boolean;
 }
 
 export interface GameState {
@@ -187,6 +324,7 @@ export interface GameState {
   phase: GamePhase;
   settings: RoomSettings;
   players: PlayerState[];
+  spectators: SpectatorState[];
   properties: Record<number, PropertyState>;
   turnOrder: string[];
   activePlayerId: string | null;
@@ -194,17 +332,23 @@ export interface GameState {
   turnEndsAt: number | null;
   buyDecisionEndsAt: number | null;
   pendingBuyTileId: number | null;
+  pendingBusOptions: { d1: number; d2: number; sum: number } | null;
   doublesStreak: number;
   canRollAgain: boolean;
   lastRoll: DiceRollEvent | null;
   lastCard: CardDrawEvent | null;
+  activeMarketEvent: ActiveMarketEvent | null;
   auction: AuctionState | null;
   pendingTrades: TradeOffer[];
   pendingDebt: PendingDebt | null;
   freeParkingPot: number;
   housesRemaining: number;
   hotelsRemaining: number;
+  skyscrapersRemaining: number;
   winnerId: string | null;
+  matchStats: Record<string, PlayerMatchStats>;
+  turnHistory: TurnHistoryPoint[];
+  fxEvents: FxEvent[];
   logs: LogEntry[];
   stateVersion: number;
   serverTime: number;
@@ -254,7 +398,7 @@ export interface ActionResponse {
 
 export type CameraMode = 'overview' | 'follow' | 'free';
 
-export const ALL_TOKENS: TokenType[] = [
+export const BASE_TOKENS: TokenType[] = [
   'top_hat',
   'roadster',
   'battleship',
@@ -262,6 +406,15 @@ export const ALL_TOKENS: TokenType[] = [
   'thimble',
   'wheelbarrow',
 ];
+
+export const PRESTIGE_TOKENS: TokenType[] = [
+  'golden_crown',
+  'vintage_biplane',
+  'luxury_yacht',
+  'cyber_drone',
+];
+
+export const ALL_TOKENS: TokenType[] = [...BASE_TOKENS, ...PRESTIGE_TOKENS];
 
 export const PLAYER_COLORS: string[] = [
   '#e0b44c',
@@ -276,14 +429,42 @@ export const PLAYER_COLORS: string[] = [
 
 export const TOKEN_META: Record<
   TokenType,
-  { label: string; finish: string; glyph: string }
+  { label: string; finish: string; glyph: string; prestige?: boolean; unlockHint?: string }
 > = {
   top_hat: { label: 'Top Hat', finish: 'Polished Brass', glyph: '🎩' },
   roadster: { label: 'Roadster', finish: 'Brushed Silver', glyph: '🏎️' },
-  battleship: { label: 'Battleship', finish: 'Anodized Gunmetal', glyph: '🚢' },
+  battleship: { label: 'Battleship', finish: 'Anodized Steel', glyph: '🚢' },
   scottie_dog: { label: 'Scottie Dog', finish: 'Warm Pewter', glyph: '🐕' },
   thimble: { label: 'Thimble', finish: 'Champagne Steel', glyph: '🪡' },
-  wheelbarrow: { label: 'Wheelbarrow', finish: 'Antique Bronze', glyph: '🛒' },
+  wheelbarrow: { label: 'Wheelbarrow', finish: 'Antique Copper', glyph: '🛒' },
+  golden_crown: {
+    label: 'Royal Crown',
+    finish: '24K Sovereign Gold',
+    glyph: '👑',
+    prestige: true,
+    unlockHint: 'Win 1 match',
+  },
+  vintage_biplane: {
+    label: 'Aviator Plane',
+    finish: 'Chrome Titanium',
+    glyph: '✈️',
+    prestige: true,
+    unlockHint: 'Play 3 matches',
+  },
+  luxury_yacht: {
+    label: 'Superyacht',
+    finish: 'Pearl Platinum',
+    glyph: '🛥️',
+    prestige: true,
+    unlockHint: 'Collect 2,000 lifetime rent',
+  },
+  cyber_drone: {
+    label: 'Cyber Drone',
+    finish: 'Neon Obsidian',
+    glyph: '🛸',
+    prestige: true,
+    unlockHint: 'Complete 3 trades',
+  },
 };
 
 export const COLOR_GROUP_HEX: Record<ColorGroup, string> = {

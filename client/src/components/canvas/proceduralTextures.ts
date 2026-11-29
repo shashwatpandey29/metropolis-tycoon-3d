@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import { BOARD_TILES, COLOR_GROUP_HEX } from '../../network/types';
+import {
+  getClientTheme,
+  getThemedTile,
+  type ClientWorldMapTheme,
+} from '../../network/mapThemes';
+import { COLOR_GROUP_HEX, type MapThemeId } from '../../network/types';
 import {
   BOARD_HALF,
   BOARD_SIZE,
@@ -15,12 +20,14 @@ export interface PBRMaterialMaps {
 }
 
 export interface BoardTextureBundle {
+  themeId: MapThemeId;
   isMobile: boolean;
   board: PBRMaterialMaps;
   mahogany: PBRMaterialMaps;
   parlorWalnut: THREE.CanvasTexture;
   brushedMetal: { roughnessMap: THREE.CanvasTexture; normalMap: THREE.CanvasTexture };
   diceFaces: { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture }[];
+  speedDiceFaces: THREE.CanvasTexture[];
   chanceCardBack: THREE.CanvasTexture;
   chestCardBack: THREE.CanvasTexture;
 }
@@ -119,16 +126,24 @@ function makeTexture(
   return tex;
 }
 
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const n = parseInt(clean, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
 /**
- * 1. Rich Dark Mahogany Wood PBR textures (frame rails)
+ * 1. Themed Frame Rail PBR textures (Mahogany / Obsidian Carbon / Teak / Marble Slate)
  */
-function buildMahoganyPBR(mobile: boolean): PBRMaterialMaps {
+function buildMahoganyPBR(mobile: boolean, theme: ClientWorldMapTheme): PBRMaterialMaps {
   const size = mobile ? 256 : 512;
   const [albedoC, aCtx] = createCanvas(size, size);
   const [heightC, hCtx] = createCanvas(size, size);
   const [roughC, rCtx] = createCanvas(size, size);
+  const [br, bg, bb] = hexToRgb(theme.palette.frameBase);
+  const [hr, hg, hb] = hexToRgb(theme.palette.frameHighlight);
 
-  aCtx.fillStyle = '#471f12';
+  aCtx.fillStyle = theme.palette.frameBase;
   aCtx.fillRect(0, 0, size, size);
   hCtx.fillStyle = '#808080';
   hCtx.fillRect(0, 0, size, size);
@@ -141,9 +156,9 @@ function buildMahoganyPBR(mobile: boolean): PBRMaterialMaps {
       Math.sin(y * 0.19 + 1.3) * 0.3 +
       Math.sin(y * 0.53) * 0.15;
     const tone = (wave + 1) * 0.5;
-    const r = Math.round(58 + tone * 58);
-    const g = Math.round(23 + tone * 27);
-    const b = Math.round(13 + tone * 15);
+    const r = Math.round(br + (hr - br) * tone);
+    const g = Math.round(bg + (hg - bg) * tone);
+    const b = Math.round(bb + (hb - bb) * tone);
     aCtx.fillStyle = `rgb(${r},${g},${b})`;
     aCtx.fillRect(0, y, size, 1);
 
@@ -162,7 +177,9 @@ function buildMahoganyPBR(mobile: boolean): PBRMaterialMaps {
     const py = (i * 197) % size;
     const len = 25 + ((i * 29) % (mobile ? 70 : 130));
     const dark = i % 3 === 0;
-    aCtx.fillStyle = dark ? 'rgba(20, 7, 3, 0.36)' : 'rgba(138, 68, 36, 0.24)';
+    aCtx.fillStyle = dark
+      ? 'rgba(10, 6, 8, 0.32)'
+      : `rgba(${hr}, ${hg}, ${hb}, 0.24)`;
     aCtx.fillRect(px, py, len, 1.5);
     if (!mobile) {
       hCtx.fillStyle = dark ? 'rgba(65,65,65,0.45)' : 'rgba(175,175,175,0.22)';
@@ -187,36 +204,47 @@ function buildMahoganyPBR(mobile: boolean): PBRMaterialMaps {
 }
 
 /**
- * Warm walnut wood table texture for the surrounding parlor gaming table
+ * Themed surrounding tabletop texture (Walnut / Carbon Grid / Sandstone Teak / Marble)
  */
-function buildParlorWalnutTexture(mobile: boolean): THREE.CanvasTexture {
+function buildParlorWalnutTexture(
+  mobile: boolean,
+  theme: ClientWorldMapTheme
+): THREE.CanvasTexture {
   const size = mobile ? 256 : 512;
   const [c, ctx] = createCanvas(size, size);
-  ctx.fillStyle = '#2d1c13';
+  const [br, bg, bb] = hexToRgb(theme.palette.tableBase);
+  const [ar, ag, ab] = hexToRgb(theme.palette.tableAccent);
+
+  ctx.fillStyle = theme.palette.tableBase;
   ctx.fillRect(0, 0, size, size);
 
   for (let y = 0; y < size; y++) {
     const wave = Math.sin(y * 0.05) * 0.5 + Math.sin(y * 0.14 + 0.8) * 0.35;
     const t = (wave + 1) * 0.5;
-    const r = Math.round(38 + t * 30);
-    const g = Math.round(24 + t * 20);
-    const b = Math.round(16 + t * 13);
+    const r = Math.round(br + (ar - br) * t * 0.55);
+    const g = Math.round(bg + (ag - bg) * t * 0.55);
+    const b = Math.round(bb + (ab - bb) * t * 0.55);
     ctx.fillStyle = `rgb(${r},${g},${b})`;
     ctx.fillRect(0, y, size, 1);
   }
 
-  // Plank seams for realistic wood tabletop definition
-  ctx.fillStyle = 'rgba(8, 4, 2, 0.55)';
+  // Plank/panel seams for architectural tabletop definition
+  ctx.fillStyle =
+    theme.id === 'neon_tokyo' ? 'rgba(34, 211, 238, 0.16)' : 'rgba(8, 4, 2, 0.55)';
   const seamStep = size / 4;
   for (let p = 0; p < size; p += seamStep) {
     ctx.fillRect(0, p, size, 2);
+    if (theme.id === 'neon_tokyo' || theme.id === 'monte_carlo') {
+      ctx.fillRect(p, 0, 2, size);
+    }
   }
 
   const streaks = mobile ? 160 : 400;
   for (let i = 0; i < streaks; i++) {
     const px = (i * 97) % size;
     const py = (i * 151) % size;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(12, 6, 3, 0.28)' : 'rgba(102, 70, 48, 0.18)';
+    ctx.fillStyle =
+      i % 2 === 0 ? 'rgba(10, 6, 8, 0.24)' : `rgba(${ar}, ${ag}, ${ab}, 0.18)`;
     ctx.fillRect(px, py, 40 + ((i * 23) % 80), 1.5);
   }
 
@@ -268,12 +296,13 @@ function buildBrushedMetalMaps(mobile: boolean): {
 /**
  * 3. Ultra-Crisp High-Contrast Board Print Surface (4096px Desktop / GPU-safe 2048px Mobile)
  */
-function buildBoardPBR(mobile: boolean): PBRMaterialMaps {
+function buildBoardPBR(mobile: boolean, theme: ClientWorldMapTheme): PBRMaterialMaps {
   const desired = mobile ? 2048 : 4096;
   const W = Math.min(desired, runtimeMaxTextureSize);
   const H = W;
   const S = W / 2048; // Scale factor relative to 2048 reference coordinates
   const [canvas, ctx] = createCanvas(W, H);
+  const cur = theme.currencySymbol;
 
   ctx.save();
   ctx.scale(S, S);
@@ -283,11 +312,11 @@ function buildBoardPBR(mobile: boolean): PBRMaterialMaps {
   const toPxZ = (wz: number) => ((wz + BOARD_HALF) / BOARD_SIZE) * REF;
   const scalePx = (worldLen: number) => (worldLen / BOARD_SIZE) * REF;
 
-  // Warm crisp ivory parchment base
-  ctx.fillStyle = '#f5ecd7';
+  // Themed crisp card base
+  ctx.fillStyle = theme.palette.tileFill;
   ctx.fillRect(0, 0, REF, REF);
 
-  // Matte Emerald/Slate Linen Center Court
+  // Themed Center Court
   const innerOffset = scalePx(CORNER_SIZE);
   const innerSize = REF - innerOffset * 2;
 
@@ -299,9 +328,9 @@ function buildBoardPBR(mobile: boolean): PBRMaterialMaps {
     REF / 2,
     innerSize * 0.74
   );
-  grad.addColorStop(0, '#1e4a3f');
-  grad.addColorStop(0.65, '#14332b');
-  grad.addColorStop(1, '#0c211c');
+  grad.addColorStop(0, theme.palette.centerStops[0]);
+  grad.addColorStop(0.65, theme.palette.centerStops[1]);
+  grad.addColorStop(1, theme.palette.centerStops[2]);
   ctx.fillStyle = grad;
   ctx.fillRect(innerOffset, innerOffset, innerSize, innerSize);
 
@@ -310,10 +339,12 @@ function buildBoardPBR(mobile: boolean): PBRMaterialMaps {
   ctx.rect(innerOffset, innerOffset, innerSize, innerSize);
   ctx.clip();
 
-  // Subtle woven linen grain
-  ctx.strokeStyle = 'rgba(255, 248, 224, 0.036)';
+  // Subtle woven linen / cyber grid grain
+  ctx.strokeStyle =
+    theme.id === 'neon_tokyo' ? 'rgba(56, 189, 248, 0.08)' : 'rgba(255, 248, 224, 0.036)';
   ctx.lineWidth = 1.5;
-  for (let p = innerOffset; p < innerOffset + innerSize; p += 10) {
+  const grainStep = theme.id === 'neon_tokyo' ? 36 : 10;
+  for (let p = innerOffset; p < innerOffset + innerSize; p += grainStep) {
     ctx.beginPath();
     ctx.moveTo(p, innerOffset);
     ctx.lineTo(p, innerOffset + innerSize);
@@ -324,15 +355,15 @@ function buildBoardPBR(mobile: boolean): PBRMaterialMaps {
     ctx.stroke();
   }
 
-  // Bold Art Deco double gold border inside center court
-  ctx.strokeStyle = '#dfb55c';
+  // Bold double accent border inside center court
+  ctx.strokeStyle = theme.palette.centerAccent;
   ctx.lineWidth = 8;
   ctx.strokeRect(innerOffset + 20, innerOffset + 20, innerSize - 40, innerSize - 40);
-  ctx.strokeStyle = 'rgba(223, 181, 92, 0.5)';
+  ctx.strokeStyle = 'rgba(223, 181, 92, 0.45)';
   ctx.lineWidth = 3;
   ctx.strokeRect(innerOffset + 36, innerOffset + 36, innerSize - 72, innerSize - 72);
 
-  // Subtle Art Deco compass emblem behind banner
+  // Subtle compass emblem behind banner
   ctx.save();
   ctx.translate(REF / 2, REF / 2);
   ctx.strokeStyle = 'rgba(223, 181, 92, 0.16)';
@@ -357,28 +388,28 @@ function buildBoardPBR(mobile: boolean): PBRMaterialMaps {
   ctx.translate(REF / 2, REF / 2);
   ctx.rotate(-Math.PI / 4);
 
-  ctx.fillStyle = '#180e0a';
+  ctx.fillStyle = theme.palette.centerBannerBg;
   ctx.shadowColor = 'rgba(0,0,0,0.6)';
   ctx.shadowBlur = 24;
   ctx.fillRect(-390, -96, 780, 192);
   ctx.shadowBlur = 0;
 
-  ctx.strokeStyle = '#e5be67';
+  ctx.strokeStyle = theme.palette.centerAccent;
   ctx.lineWidth = 7;
   ctx.strokeRect(-382, -88, 764, 176);
   ctx.strokeStyle = 'rgba(229, 190, 103, 0.5)';
   ctx.lineWidth = 2.5;
   ctx.strokeRect(-368, -74, 736, 148);
 
-  ctx.fillStyle = '#fae5ab';
-  ctx.font = '800 76px Georgia, "Times New Roman", serif';
+  ctx.fillStyle = '#fdf4d7';
+  ctx.font = '800 72px Georgia, "Times New Roman", serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText('METROPOLIS', 0, -18);
+  ctx.fillText(theme.centerTitle, 0, -18, 710);
 
-  ctx.fillStyle = '#dfb254';
-  ctx.font = '700 34px Georgia, "Times New Roman", serif';
-  ctx.fillText('T Y C O O N   3 D', 0, 44);
+  ctx.fillStyle = theme.palette.centerAccent;
+  ctx.font = '700 32px Georgia, "Times New Roman", serif';
+  ctx.fillText(theme.centerSubtitle, 0, 44, 680);
   ctx.restore();
 
   // Recessed Deck Outlines
@@ -407,7 +438,7 @@ function buildBoardPBR(mobile: boolean): PBRMaterialMaps {
 
   // --- Draw All 40 Perimeter Tiles with Ultra-Legible High-Contrast Ink ---
   for (const tf of TILE_TRANSFORMS) {
-    const tile = BOARD_TILES[tf.id];
+    const tile = getThemedTile(tf.id, theme.id);
     const cx = toPxX(tf.x);
     const cz = toPxZ(tf.z);
     const wPx = scalePx(tf.width);
@@ -422,27 +453,25 @@ function buildBoardPBR(mobile: boolean): PBRMaterialMaps {
     else if (tf.id >= 31 && tf.id <= 39) rot2D = -Math.PI / 2;
     ctx.rotate(rot2D);
 
-    // High-contrast crisp warm ivory card fill
-    ctx.fillStyle = tf.isCorner ? '#faf1dc' : '#f7eed9';
+    // High-contrast crisp card fill
+    ctx.fillStyle = tf.isCorner ? theme.palette.cornerFill : theme.palette.tileFill;
     ctx.fillRect(-wPx / 2, -dPx / 2, wPx, dPx);
 
     if (tf.isCorner) {
-      drawCornerArt(ctx, tile.id, wPx, dPx);
+      drawCornerArt(ctx, tile.id, wPx, dPx, cur);
     } else {
       const bandH = scalePx(COLOR_BAND_DEPTH + 0.06);
       if (tile.type === 'property' && tile.colorGroup) {
         ctx.fillStyle = COLOR_GROUP_HEX[tile.colorGroup];
         ctx.fillRect(-wPx / 2 + 3, -dPx / 2 + 3, wPx - 6, bandH);
-        // Subtle glossy top highlight on color strip
         ctx.fillStyle = 'rgba(255,255,255,0.16)';
         ctx.fillRect(-wPx / 2 + 3, -dPx / 2 + 3, wPx - 6, 10);
-        // Crisp dark espresso dividing rule under color strip
-        ctx.fillStyle = '#150e09';
+        ctx.fillStyle = theme.palette.tileBorder;
         ctx.fillRect(-wPx / 2, -dPx / 2 + bandH, wPx, 6);
       }
 
-      // Bold high-contrast jet-black street / tile title
-      ctx.fillStyle = '#0d0906';
+      // Bold high-contrast street / tile title
+      ctx.fillStyle = theme.palette.tileInk;
       ctx.font = '900 26px system-ui, -apple-system, "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -477,20 +506,20 @@ function buildBoardPBR(mobile: boolean): PBRMaterialMaps {
       if (tile.price) {
         ctx.fillStyle = 'rgba(28, 20, 13, 0.08)';
         ctx.fillRect(-wPx / 2 + 4, dPx / 2 - 48, wPx - 8, 44);
-        ctx.fillStyle = '#110c08';
+        ctx.fillStyle = theme.palette.tileInk;
         ctx.font = '900 30px system-ui, -apple-system, "Segoe UI", sans-serif';
-        ctx.fillText(`$${tile.price}`, 0, dPx / 2 - 25, wPx - 12);
+        ctx.fillText(`${cur}${tile.price}`, 0, dPx / 2 - 25, wPx - 12);
       } else if (tile.taxAmount) {
         ctx.fillStyle = 'rgba(153, 27, 27, 0.14)';
         ctx.fillRect(-wPx / 2 + 4, dPx / 2 - 48, wPx - 8, 44);
         ctx.fillStyle = '#991b1b';
         ctx.font = '900 26px system-ui, -apple-system, "Segoe UI", sans-serif';
-        ctx.fillText(`PAY $${tile.taxAmount}`, 0, dPx / 2 - 25, wPx - 12);
+        ctx.fillText(`PAY ${cur}${tile.taxAmount}`, 0, dPx / 2 - 25, wPx - 12);
       }
     }
 
     // Thick, crisp dark ink cell border for unmistakable tile grid definition
-    ctx.strokeStyle = '#140d08';
+    ctx.strokeStyle = theme.palette.tileBorder;
     ctx.lineWidth = 7;
     ctx.strokeRect(-wPx / 2, -dPx / 2, wPx, dPx);
 
@@ -498,7 +527,7 @@ function buildBoardPBR(mobile: boolean): PBRMaterialMaps {
   }
 
   // Heavy outer perimeter border + inner court divider frame
-  ctx.strokeStyle = '#140d08';
+  ctx.strokeStyle = theme.palette.tileBorder;
   ctx.lineWidth = 10;
   ctx.strokeRect(5, 5, REF - 10, REF - 10);
   ctx.lineWidth = 8;
@@ -544,7 +573,13 @@ function buildBoardPBR(mobile: boolean): PBRMaterialMaps {
   };
 }
 
-function drawCornerArt(ctx: CanvasRenderingContext2D, tileId: number, w: number, h: number) {
+function drawCornerArt(
+  ctx: CanvasRenderingContext2D,
+  tileId: number,
+  w: number,
+  h: number,
+  cur = '$'
+) {
   ctx.save();
   if (tileId === 0) {
     ctx.rotate(-Math.PI / 4);
@@ -559,7 +594,7 @@ function drawCornerArt(ctx: CanvasRenderingContext2D, tileId: number, w: number,
 
     ctx.fillStyle = '#110c08';
     ctx.font = '900 24px system-ui, sans-serif';
-    ctx.fillText('COLLECT $200', 0, 34);
+    ctx.fillText(`COLLECT ${cur}200`, 0, 34);
 
     ctx.fillStyle = '#b91c1c';
     ctx.beginPath();
@@ -927,6 +962,222 @@ export function createPlayerBadgeTexture(
   return tex;
 }
 
+/**
+ * Generates a crisp floating 3D emote speech bubble texture for a character token.
+ */
+export function createEmoteBubbleTexture(emote: string): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(160, 160);
+  ctx.clearRect(0, 0, 160, 160);
+
+  // Soft golden speech bubble circle + pointer tail
+  ctx.beginPath();
+  ctx.arc(80, 68, 56, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(14, 24, 20, 0.94)';
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = '#f5cb6e';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.moveTo(66, 120);
+  ctx.lineTo(80, 146);
+  ctx.lineTo(94, 120);
+  ctx.closePath();
+  ctx.fillStyle = '#f5cb6e';
+  ctx.fill();
+
+  ctx.font = '68px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(emote, 80, 72);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates a high-contrast floating 3D cash delta banner (+$200 / -$450).
+ */
+export function createCashPopupTexture(
+  text: string,
+  positive: boolean,
+  subtitle?: string
+): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(384, 128);
+  ctx.clearRect(0, 0, 384, 128);
+
+  const x = 16;
+  const y = 16;
+  const w = 352;
+  const h = 96;
+  const r = 32;
+
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+
+  ctx.fillStyle = positive ? 'rgba(6, 78, 59, 0.95)' : 'rgba(127, 29, 29, 0.95)';
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = positive ? '#34d399' : '#fb7185';
+  ctx.stroke();
+
+  ctx.fillStyle = positive ? '#ecfdf5' : '#fff1f2';
+  ctx.font = subtitle
+    ? '900 42px system-ui, -apple-system, "Segoe UI", sans-serif'
+    : '900 48px system-ui, -apple-system, "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 192, subtitle ? 52 : 64, w - 28);
+
+  if (subtitle) {
+    ctx.fillStyle = positive ? '#a7f3d0' : '#fecdd3';
+    ctx.font = '800 22px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.fillText(subtitle.toUpperCase(), 192, 92, w - 32);
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Generates the front face texture for the 3D animated Chance / Community Chest card showcase.
+ */
+export function createCardFaceTexture(
+  deck: 'chance' | 'community_chest',
+  title: string,
+  description: string
+): THREE.CanvasTexture {
+  const [c, ctx] = createCanvas(512, 320);
+
+  // Warm parchment card face
+  const grad = ctx.createLinearGradient(0, 0, 512, 320);
+  grad.addColorStop(0, '#fdf6e4');
+  grad.addColorStop(1, '#eee0bf');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 320);
+
+  const accent = deck === 'chance' ? '#b45309' : '#0f766e';
+  const badge = deck === 'chance' ? 'CHANCE' : 'COMMUNITY CHEST';
+
+  // Double gilded ornamental border
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 10;
+  ctx.strokeRect(14, 14, 484, 292);
+  ctx.strokeStyle = '#c89b3c';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(26, 26, 460, 268);
+
+  // Header ribbon
+  ctx.fillStyle = accent;
+  ctx.fillRect(36, 36, 440, 46);
+  ctx.fillStyle = '#fffbeb';
+  ctx.font = '900 22px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(badge, 256, 60);
+
+  // Card Title
+  ctx.fillStyle = '#18110b';
+  ctx.font = '900 30px Georgia, serif';
+  ctx.fillText(title, 256, 124, 430);
+
+  // Wrapped description lines
+  ctx.fillStyle = '#33261b';
+  ctx.font = '700 22px system-ui, -apple-system, "Segoe UI", sans-serif';
+  const words = description.split(' ');
+  const lines: string[] = [];
+  let curr = '';
+  for (const w of words) {
+    if ((curr + ' ' + w).trim().length <= 32) {
+      curr = (curr + ' ' + w).trim();
+    } else {
+      if (curr) lines.push(curr);
+      curr = w;
+    }
+  }
+  if (curr) lines.push(curr);
+  lines.slice(0, 4).forEach((line, i) => {
+    ctx.fillText(line, 256, 174 + i * 30, 424);
+  });
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * 5. Procedural Golden Speed Die Face Textures: [1, 2, 3, MR_MONOPOLY, MR_MONOPOLY, BUS]
+ */
+function buildSpeedDiceTextures(mobile: boolean): THREE.CanvasTexture[] {
+  const s = mobile ? 128 : 256;
+  const k = s / 256;
+  const faces: Array<'1' | '2' | '3' | 'MR' | 'MR2' | 'BUS'> = ['1', '2', '3', 'MR', 'MR2', 'BUS'];
+
+  return faces.map((face) => {
+    const [c, ctx] = createCanvas(s, s);
+    const grad = ctx.createRadialGradient(s * 0.42, s * 0.38, s * 0.06, s / 2, s / 2, s * 0.72);
+    grad.addColorStop(0, '#fef08a');
+    grad.addColorStop(0.7, '#eab308');
+    grad.addColorStop(1, '#a16207');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, s, s);
+
+    ctx.strokeStyle = '#713f12';
+    ctx.lineWidth = 10 * k;
+    ctx.strokeRect(8 * k, 8 * k, s - 16 * k, s - 16 * k);
+
+    ctx.fillStyle = '#1c1208';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    if (face === '1' || face === '2' || face === '3') {
+      ctx.font = `900 ${Math.round(132 * k)}px Georgia, serif`;
+      ctx.fillText(face, s / 2, s / 2 + 4 * k);
+    } else if (face === 'BUS') {
+      // Bold Express Bus icon + label
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(46 * k, 64 * k, 164 * k, 88 * k);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(62 * k, 78 * k, 56 * k, 36 * k);
+      ctx.fillRect(130 * k, 78 * k, 64 * k, 36 * k);
+      ctx.fillStyle = '#111827';
+      ctx.beginPath();
+      ctx.arc(82 * k, 158 * k, 18 * k, 0, Math.PI * 2);
+      ctx.arc(174 * k, 158 * k, 18 * k, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#1c1208';
+      ctx.font = `900 ${Math.round(34 * k)}px system-ui, sans-serif`;
+      ctx.fillText('BUS', s / 2, 212 * k);
+    } else {
+      // Top Hat Tycoon icon + label
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(54 * k, 134 * k, 148 * k, 20 * k);
+      ctx.fillRect(82 * k, 58 * k, 92 * k, 78 * k);
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(82 * k, 114 * k, 92 * k, 18 * k);
+      ctx.fillStyle = '#1c1208';
+      ctx.font = `900 ${Math.round(28 * k)}px system-ui, sans-serif`;
+      ctx.fillText('TYCOON', s / 2, 204 * k);
+    }
+
+    return makeTexture(c, true, 1, mobile);
+  });
+}
+
 export function resetBoardTextureBundle() {
   if (!cachedBundle) return;
   cachedBundle.board.map.dispose();
@@ -942,22 +1193,29 @@ export function resetBoardTextureBundle() {
     df.map.dispose();
     df.bumpMap.dispose();
   }
+  for (const sf of cachedBundle.speedDiceFaces) {
+    sf.dispose();
+  }
   cachedBundle.chanceCardBack.dispose();
   cachedBundle.chestCardBack.dispose();
   cachedBundle = null;
 }
 
-export function getBoardTextureBundle(): BoardTextureBundle {
-  if (cachedBundle) return cachedBundle;
+export function getBoardTextureBundle(themeId: MapThemeId = 'metropolis'): BoardTextureBundle {
+  if (cachedBundle && cachedBundle.themeId === themeId) return cachedBundle;
+  if (cachedBundle) resetBoardTextureBundle();
 
   const mobile = detectMobileDevice();
+  const theme = getClientTheme(themeId);
   cachedBundle = {
+    themeId,
     isMobile: mobile,
-    board: buildBoardPBR(mobile),
-    mahogany: buildMahoganyPBR(mobile),
-    parlorWalnut: buildParlorWalnutTexture(mobile),
+    board: buildBoardPBR(mobile, theme),
+    mahogany: buildMahoganyPBR(mobile, theme),
+    parlorWalnut: buildParlorWalnutTexture(mobile, theme),
     brushedMetal: buildBrushedMetalMaps(mobile),
     diceFaces: buildDiceFaceTextures(mobile),
+    speedDiceFaces: buildSpeedDiceTextures(mobile),
     chanceCardBack: buildCardBackTexture('CHANCE', '#9a5412', '#f7d37e', '?', mobile),
     chestCardBack: buildCardBackTexture('COMMUNITY CHEST', '#134e3e', '#d8b464', '❖', mobile),
   };

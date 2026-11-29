@@ -20,6 +20,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
 import {
+  ALL_CLIENT_THEMES,
+  getClientTheme,
+} from '../../network/mapThemes';
+import {
   ALL_TOKENS,
   PLAYER_COLORS,
   TOKEN_META,
@@ -28,6 +32,7 @@ import {
 } from '../../network/types';
 import { useGameStore } from '../../network/useGameStore';
 import { CopyButton } from './CopyButton';
+import { VoiceBar } from './VoiceBar';
 
 interface LobbyScreenProps {
   initialRoomCode?: string;
@@ -36,6 +41,11 @@ interface LobbyScreenProps {
 const RULE_TOGGLES: {
   key: keyof Pick<
     RoomSettings,
+    | 'speedDieEnabled'
+    | 'dynamicEconomy'
+    | 'skyscrapersEnabled'
+    | 'secretMissions'
+    | 'unlockAllTokens'
     | 'doubleRentFullSet'
     | 'evenBuild'
     | 'auctionsEnabled'
@@ -46,6 +56,31 @@ const RULE_TOGGLES: {
   label: string;
   desc: string;
 }[] = [
+  {
+    key: 'speedDieEnabled',
+    label: '⚡ Speed Die Turbo Mode',
+    desc: '3rd golden die with Bus, Tycoon jump & Triples teleport (~30m games)',
+  },
+  {
+    key: 'dynamicEconomy',
+    label: '📰 City News Market Events',
+    desc: 'Periodic global twists: Rent Boom, Tax Holiday, Transit Strike & more',
+  },
+  {
+    key: 'skyscrapersEnabled',
+    label: '🏙️ Level 6 Skyscraper Landmarks',
+    desc: 'Upgrade maxed Hotel monopolies into towering 1.5× rent Skyscrapers',
+  },
+  {
+    key: 'secretMissions',
+    label: '🎯 Private Secret Missions',
+    desc: 'Each player gets a hidden side objective for a surprise +300 bonus',
+  },
+  {
+    key: 'unlockAllTokens',
+    label: '👑 Unlock Prestige Tokens for Table',
+    desc: 'Let everyone pick Crown, Biplane, Superyacht & Cyber Drone in this room',
+  },
   {
     key: 'doubleRentFullSet',
     label: 'Double Rent on Full Set',
@@ -84,6 +119,8 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
   const playerId = useGameStore((s) => s.playerId);
   const savedSession = useGameStore((s) => s.savedSession);
   const publicRooms = useGameStore((s) => s.publicRooms);
+  const myProfile = useGameStore((s) => s.myProfile);
+  const leaderboard = useGameStore((s) => s.leaderboard);
   const roomPreview = useGameStore((s) => s.roomPreview);
   const roomPreviewError = useGameStore((s) => s.roomPreviewError);
   const busyAction = useGameStore((s) => s.busyAction);
@@ -92,6 +129,7 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
   const clearRoomPreview = useGameStore((s) => s.clearRoomPreview);
   const createRoom = useGameStore((s) => s.createRoom);
   const joinRoom = useGameStore((s) => s.joinRoom);
+  const joinSpectator = useGameStore((s) => s.joinSpectator);
   const reconnectSavedSession = useGameStore((s) => s.reconnectSavedSession);
   const leaveRoom = useGameStore((s) => s.leaveRoom);
   const refreshPublicRooms = useGameStore((s) => s.refreshPublicRooms);
@@ -175,6 +213,7 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <VoiceBar />
               <div className="flex items-center gap-2 rounded-xl border border-amber-400/30 bg-black/40 px-2.5 py-1">
                 <span className="text-xs text-amber-200/70">Code</span>
                 <code
@@ -352,26 +391,42 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                   {ALL_TOKENS.map((tok) => {
                     const owner = takenTokens.get(tok);
                     const isMine = owner === playerId;
                     const isTakenOther = Boolean(owner && !isMine);
                     const meta = TOKEN_META[tok];
+                    const isLocked =
+                      Boolean(meta.prestige) &&
+                      !gameState.settings.unlockAllTokens &&
+                      !(myProfile?.unlockedTokens ?? []).includes(tok);
                     return (
                       <button
                         key={tok}
                         type="button"
-                        disabled={isTakenOther}
+                        disabled={isTakenOther || isLocked}
+                        title={
+                          isLocked
+                            ? `Prestige Piece — ${meta.unlockHint} (or enable Unlock Prestige Tokens in room rules)`
+                            : meta.label
+                        }
                         onClick={() => void selectToken(tok)}
-                        className={`flex flex-col items-center justify-center rounded-xl border p-2 text-center transition ${
+                        className={`relative flex flex-col items-center justify-center rounded-xl border p-2 text-center transition ${
                           isMine
                             ? 'border-amber-400 bg-amber-500/22 text-amber-100'
-                            : isTakenOther
-                              ? 'cursor-not-allowed border-white/5 bg-black/25 opacity-30'
-                              : 'border-white/10 bg-black/25 text-amber-100/80 hover:border-amber-400/50'
+                            : isTakenOther || isLocked
+                              ? 'cursor-not-allowed border-white/5 bg-black/25 opacity-35'
+                              : meta.prestige
+                                ? 'border-amber-400/35 bg-amber-500/10 text-amber-100 hover:border-amber-300'
+                                : 'border-white/10 bg-black/25 text-amber-100/80 hover:border-amber-400/50'
                         }`}
                       >
+                        {isLocked && (
+                          <span className="absolute top-1 right-1 text-[9px]" aria-hidden="true">
+                            🔒
+                          </span>
+                        )}
                         <span className="text-xl">{meta.glyph}</span>
                         <span className="mt-1 text-[10px] font-semibold">{meta.label}</span>
                       </button>
@@ -459,6 +514,100 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
                   </button>
                 </div>
 
+                {/* 3D World Map Theme Selector */}
+                <div>
+                  <p className="mb-1.5 text-[11px] font-bold tracking-wider text-amber-200/75 uppercase">
+                    3D World Map
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {ALL_CLIENT_THEMES.map((t) => {
+                      const active = (gameState.settings.mapThemeId ?? 'metropolis') === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          type="button"
+                          disabled={!isHost}
+                          onClick={() => void updateSettings({ mapThemeId: t.id })}
+                          className={`flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition ${
+                            active
+                              ? 'border-amber-400 bg-amber-400/20 text-amber-100 shadow-inner'
+                              : 'border-white/10 bg-black/30 text-white/75 hover:border-white/25'
+                          } disabled:cursor-default`}
+                        >
+                          <span className="text-lg">{t.badgeEmoji}</span>
+                          <div className="min-w-0">
+                            <p className="truncate text-xs font-bold">{t.name}</p>
+                            <p className="text-[10px] text-amber-300/80">
+                              Currency: {t.currencySymbol}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 1-Click Mode Preset Bar */}
+                {isHost && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[10px] font-bold tracking-wider text-white/45 uppercase">
+                      Presets:
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void updateSettings({
+                          speedDieEnabled: false,
+                          startingCash: 1500,
+                          freeParkingJackpot: false,
+                          evenBuild: true,
+                          auctionsEnabled: true,
+                        })
+                      }
+                      className="mt-micro rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[10px] font-bold text-amber-100 hover:bg-white/15"
+                    >
+                      Classic
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void updateSettings({
+                          speedDieEnabled: true,
+                          dynamicEconomy: false,
+                          skyscrapersEnabled: false,
+                          secretMissions: false,
+                          startingCash: 2000,
+                          freeParkingJackpot: true,
+                          evenBuild: false,
+                          auctionsEnabled: true,
+                        })
+                      }
+                      className="mt-micro rounded-lg border border-amber-400/40 bg-amber-500/15 px-2 py-1 text-[10px] font-bold text-amber-200 hover:bg-amber-500/25"
+                    >
+                      ⚡ Turbo Richup
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void updateSettings({
+                          speedDieEnabled: true,
+                          dynamicEconomy: true,
+                          skyscrapersEnabled: true,
+                          secretMissions: true,
+                          unlockAllTokens: true,
+                          startingCash: 2000,
+                          freeParkingJackpot: true,
+                          evenBuild: true,
+                          auctionsEnabled: true,
+                        })
+                      }
+                      className="mt-micro rounded-lg border border-rose-400/45 bg-rose-500/20 px-2 py-1 text-[10px] font-bold text-rose-200 hover:bg-rose-500/30"
+                    >
+                      🔥 Chaos Tycoon v2
+                    </button>
+                  </div>
+                )}
+
                 {/* Numeric Selectors (16px font on mobile avoids iOS auto-zoom) */}
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <div>
@@ -486,7 +635,8 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
                     >
                       {[1000, 1500, 2000, 2500, 3000].map((c) => (
                         <option key={c} value={c}>
-                          ${c}
+                          {getClientTheme(gameState.settings.mapThemeId).currencySymbol}
+                          {c}
                         </option>
                       ))}
                     </select>
@@ -661,6 +811,27 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
                 </span>
               ))}
             </div>
+
+            {(roomPreview.phase !== 'LOBBY' ||
+              roomPreview.players.length >= roomPreview.maxPlayers) && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-emerald-400/20 pt-2.5">
+                <span className="text-xs text-emerald-100/80">
+                  {roomPreview.phase !== 'LOBBY'
+                    ? 'Match already in progress — watch live in 3D and auto-join the rematch!'
+                    : 'Table is full — watch live in 3D as a spectator!'}
+                </span>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() =>
+                    void joinSpectator(roomPreview.roomCode, playerName.trim() || 'Spectator')
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-extrabold text-stone-950 shadow transition hover:bg-emerald-300"
+                >
+                  👁️ Watch Live as Spectator
+                </button>
+              </div>
+            )}
           </div>
         )}
 
@@ -722,20 +893,35 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
                 <p className="mb-2 text-xs font-semibold tracking-wider text-amber-200/80 uppercase">
                   Choose 3D Piece
                 </p>
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
                   {ALL_TOKENS.map((tok) => {
                     const meta = TOKEN_META[tok];
+                    const isLocked =
+                      Boolean(meta.prestige) && !(myProfile?.unlockedTokens ?? []).includes(tok);
                     return (
                       <button
                         key={tok}
                         type="button"
+                        disabled={isLocked}
+                        title={
+                          isLocked
+                            ? `Prestige Piece — ${meta.unlockHint} (or unlock inside a room)`
+                            : meta.label
+                        }
                         onClick={() => setSelectedToken(tok)}
-                        className={`flex flex-col items-center justify-center rounded-xl border p-2 transition ${
+                        className={`relative flex flex-col items-center justify-center rounded-xl border p-2 transition ${
                           selectedToken === tok
                             ? 'border-amber-400 bg-amber-500/20 text-amber-100'
-                            : 'border-white/10 bg-black/25 text-white/70 hover:border-amber-400/40'
+                            : isLocked
+                              ? 'cursor-not-allowed border-white/5 bg-black/20 opacity-35'
+                              : 'border-white/10 bg-black/25 text-white/70 hover:border-amber-400/40'
                         }`}
                       >
+                        {isLocked && (
+                          <span className="absolute top-1 right-1 text-[9px]" aria-hidden="true">
+                            🔒
+                          </span>
+                        )}
                         <span className="text-xl">{meta.glyph}</span>
                         <span className="mt-1 text-[10px] font-semibold">{meta.label}</span>
                       </button>
@@ -888,23 +1074,66 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
                         </span>
                         <button
                           type="button"
-                          disabled={!joinable || busyAction}
+                          disabled={busyAction}
                           onClick={() =>
-                            void joinRoom(
-                              rm.roomCode,
-                              playerName || 'Player',
-                              selectedToken,
-                              selectedColor
-                            )
+                            joinable
+                              ? void joinRoom(
+                                  rm.roomCode,
+                                  playerName || 'Player',
+                                  selectedToken,
+                                  selectedColor
+                                )
+                              : void joinSpectator(rm.roomCode, playerName || 'Spectator')
                           }
-                          className="rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500/35 disabled:opacity-35"
+                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                            joinable
+                              ? 'bg-amber-500/20 text-amber-200 hover:bg-amber-500/35'
+                              : 'bg-sky-500/20 text-sky-200 hover:bg-sky-500/35'
+                          }`}
                         >
-                          {joinable ? 'Join' : 'Full'}
+                          {joinable ? 'Join' : '👁️ Watch'}
                         </button>
                       </div>
                     </div>
                   );
                 })
+              )}
+            </div>
+
+            {/* Career Stats & Hall of Tycoons Leaderboard */}
+            <div className="mt-3 border-t border-amber-400/15 pt-3">
+              <div className="mb-2 flex items-center justify-between">
+                <h3 className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-amber-300 uppercase">
+                  <Crown className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                  Hall of Tycoons
+                </h3>
+                {myProfile && myProfile.gamesPlayed > 0 && (
+                  <span className="font-mono text-[10px] text-emerald-300">
+                    You: {myProfile.wins}W / {myProfile.gamesPlayed}G
+                  </span>
+                )}
+              </div>
+              {leaderboard.length === 0 ? (
+                <p className="text-[11px] text-white/45">
+                  Finish a match to claim #1 and unlock Prestige 3D pieces!
+                </p>
+              ) : (
+                <div className="max-h-32 space-y-1 overflow-y-auto pr-1 text-[11px]">
+                  {leaderboard.slice(0, 6).map((prof, idx) => (
+                    <div
+                      key={prof.profileId}
+                      className="flex items-center justify-between rounded-lg bg-black/30 px-2.5 py-1.5"
+                    >
+                      <span className="truncate font-semibold text-amber-100">
+                        <span className="mr-1.5 font-mono text-amber-400">#{idx + 1}</span>
+                        {prof.displayName}
+                      </span>
+                      <span className="shrink-0 font-mono text-emerald-300">
+                        {prof.wins}W · {prof.gamesPlayed}G
+                      </span>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           </div>

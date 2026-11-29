@@ -1,11 +1,19 @@
 import {
   ALL_TOKENS,
+  BASE_TOKENS,
   CARD_BY_ID,
   CHANCE_CARDS,
   COMMUNITY_CHEST_CARDS,
   getTile,
   PLAYER_COLORS,
 } from './boardData.js';
+import { ALL_MAP_THEME_IDS, getThemedTileName } from './mapThemes.js';
+import { rollNextMarketEvent } from './marketEvents.js';
+import {
+  createMissionForPlayer,
+  evaluateSecretMission,
+  SECRET_MISSION_TEMPLATES,
+} from './missions.js';
 import {
   applyBuildStructure,
   applyMortgageProperty,
@@ -18,6 +26,7 @@ import {
   createInitialProperties,
   createShuffledDecks,
   executeTradeSwap,
+  findNextMrMonopolyTarget,
   generateToken,
   getNearestTileOfType,
   getPlayer,
@@ -30,21 +39,25 @@ import {
   shuffleDeck,
   TOTAL_HOTELS_BANK,
   TOTAL_HOUSES_BANK,
+  TOTAL_SKYSCRAPERS_BANK,
   validateTradeOffer,
 } from './rulesEngine.js';
 import type {
   ActionResponse,
   CardDeckType,
   EmoteEvent,
+  FxEvent,
   GameState,
   LogEntry,
   LogEntryType,
   PersistedRoomRecord,
+  PlayerMatchStats,
   PlayerState,
   PublicRoomSummary,
   RoomJoinedPayload,
   RoomPreview,
   RoomSettings,
+  SecretMission,
   TokenType,
   TradeOffer,
 } from './types.js';
@@ -53,6 +66,7 @@ const BUY_DECISION_MS = 25_000;
 const AUCTION_DURATION_MS = 15_000;
 const AUCTION_ANTI_SNIPE_MS = 3_000;
 const MAX_LOGS = 140;
+const MAX_FX_EVENTS = 8;
 
 export interface RoomBroadcaster {
   emitState: (roomCode: string, state: GameState) => void;
@@ -60,12 +74,17 @@ export interface RoomBroadcaster {
   emitPublicRooms: () => void;
   persistRoom: (record: PersistedRoomRecord) => void;
   onPlayerKicked?: (socketId: string, reason: string) => void;
+  onSpectatorPromoted?: (socketId: string, payload: RoomJoinedPayload) => void;
+  emitPrivateMission?: (socketId: string, mission: SecretMission | null) => void;
+  onMatchFinished?: (state: GameState) => void;
 }
 
 export class GameRoom {
   public state: GameState;
   private sessionTokens = new Map<string, string>(); // sessionToken -> playerId
   private playerSockets = new Map<string, string>(); // playerId -> socketId
+  private spectatorSockets = new Map<string, string>(); // spectatorId -> socketId
+  private secretMissions = new Map<string, SecretMission>(); // playerId -> private mission (never leaked in STATE_UPDATE!)
   private chanceDeck: string[];
   private communityDeck: string[];
   private tickInterval: NodeJS.Timeout | null = null;
@@ -83,6 +102,10 @@ export class GameRoom {
       this.state.settings = {
         roomName: this.state.settings.roomName || `Room ${roomCode}`,
         isPublic: this.state.settings.isPublic ?? false,
+        mapThemeId: ALL_MAP_THEME_IDS.includes(this.state.settings.mapThemeId)
+          ? this.state.settings.mapThemeId
+          : 'metropolis',
+        speedDieEnabled: this.state.settings.speedDieEnabled ?? false,
         startingCash: this.state.settings.startingCash ?? 1500,
         turnTimerSeconds: this.state.settings.turnTimerSeconds ?? 60,
         maxPlayers: this.state.settings.maxPlayers ?? 6,
@@ -92,7 +115,26 @@ export class GameRoom {
         auctionsEnabled: this.state.settings.auctionsEnabled ?? true,
         noRentInJail: this.state.settings.noRentInJail ?? false,
         allowMortgage: this.state.settings.allowMortgage ?? true,
+        dynamicEconomy: this.state.settings.dynamicEconomy ?? false,
+        skyscrapersEnabled: this.state.settings.skyscrapersEnabled ?? false,
+        secretMissions: this.state.settings.secretMissions ?? false,
+        unlockAllTokens: this.state.settings.unlockAllTokens ?? false,
       };
+      if (this.state.pendingBusOptions === undefined) {
+        this.state.pendingBusOptions = null;
+      }
+      if (this.state.activeMarketEvent === undefined) {
+        this.state.activeMarketEvent = null;
+      }
+      if (typeof this.state.skyscrapersRemaining !== 'number') {
+        this.state.skyscrapersRemaining = TOTAL_SKYSCRAPERS_BANK;
+      }
+      if (!this.state.matchStats) {
+        this.state.matchStats = {};
+      }
+      if (!Array.isArray(this.state.turnHistory)) {
+        this.state.turnHistory = [];
+      }
       this.chanceDeck = [...restored.chanceDeck];
       this.communityDeck = [...restored.communityDeck];
       for (const [tok, pid] of Object.entries(restored.sessionTokens)) {
@@ -101,6 +143,10 @@ export class GameRoom {
       for (const p of this.state.players) {
         p.connected = false;
       }
+      if (!Array.isArray(this.state.fxEvents)) {
+        this.state.fxEvents = [];
+      }
+      this.state.spectators = [];
     } else {
       const decks = createShuffledDecks();
       this.chanceDeck = decks.chanceDeck;
@@ -108,6 +154,11 @@ export class GameRoom {
       const settings: RoomSettings = {
         roomName: initialSettings?.roomName?.trim().slice(0, 32) || `Private Table ${roomCode}`,
         isPublic: initialSettings?.isPublic ?? false,
+        mapThemeId:
+          initialSettings?.mapThemeId && ALL_MAP_THEME_IDS.includes(initialSettings.mapThemeId)
+            ? initialSettings.mapThemeId
+            : 'metropolis',
+        speedDieEnabled: initialSettings?.speedDieEnabled ?? false,
         startingCash: clampInt(initialSettings?.startingCash ?? 1500, 500, 5000),
         turnTimerSeconds:
           initialSettings?.turnTimerSeconds === 0
@@ -120,12 +171,17 @@ export class GameRoom {
         auctionsEnabled: initialSettings?.auctionsEnabled ?? true,
         noRentInJail: initialSettings?.noRentInJail ?? false,
         allowMortgage: initialSettings?.allowMortgage ?? true,
+        dynamicEconomy: initialSettings?.dynamicEconomy ?? false,
+        skyscrapersEnabled: initialSettings?.skyscrapersEnabled ?? false,
+        secretMissions: initialSettings?.secretMissions ?? false,
+        unlockAllTokens: initialSettings?.unlockAllTokens ?? false,
       };
       this.state = {
         roomCode,
         phase: 'LOBBY',
         settings,
         players: [],
+        spectators: [],
         properties: createInitialProperties(),
         turnOrder: [],
         activePlayerId: null,
@@ -133,17 +189,23 @@ export class GameRoom {
         turnEndsAt: null,
         buyDecisionEndsAt: null,
         pendingBuyTileId: null,
+        pendingBusOptions: null,
         doublesStreak: 0,
         canRollAgain: false,
         lastRoll: null,
         lastCard: null,
+        activeMarketEvent: null,
         auction: null,
         pendingTrades: [],
         pendingDebt: null,
         freeParkingPot: 0,
         housesRemaining: TOTAL_HOUSES_BANK,
         hotelsRemaining: TOTAL_HOTELS_BANK,
+        skyscrapersRemaining: TOTAL_SKYSCRAPERS_BANK,
         winnerId: null,
+        matchStats: {},
+        turnHistory: [],
+        fxEvents: [],
         logs: [],
         stateVersion: 1,
         serverTime: Date.now(),
@@ -214,8 +276,74 @@ export class GameRoom {
     return null;
   }
 
+  public getSpectatorIdBySocket(socketId: string): string | null {
+    for (const [specId, sid] of this.spectatorSockets.entries()) {
+      if (sid === socketId) return specId;
+    }
+    return null;
+  }
+
+  public getParticipantInfo(socketId: string): { id: string; name: string; color: string } | null {
+    const pid = this.getPlayerIdBySocket(socketId);
+    if (pid) {
+      const p = getPlayer(this.state, pid);
+      if (p) return { id: p.id, name: p.name, color: p.color };
+    }
+    const specId = this.getSpectatorIdBySocket(socketId);
+    if (specId) {
+      const s = this.state.spectators.find((sp) => sp.id === specId);
+      if (s) return { id: s.id, name: `${s.name} (Viewer)`, color: '#94a3b8' };
+    }
+    return null;
+  }
+
+  public joinSpectator(
+    socketId: string,
+    rawName: string
+  ): { ok: true; spectatorId: string; state: GameState } | { ok: false; error: string } {
+    if (this.state.spectators.length >= 16) {
+      return { ok: false, error: 'Spectator gallery is full (max 16 viewers).' };
+    }
+    const cleanName = sanitizeName(rawName) || `Viewer ${this.state.spectators.length + 1}`;
+    const spectatorId = `spec_${generateToken(5)}`;
+    this.spectatorSockets.set(spectatorId, socketId);
+    this.state.spectators.push({
+      id: spectatorId,
+      name: cleanName,
+      joinedAt: Date.now(),
+      wantsNextMatch: true,
+    });
+    this.addLog('system', `👁️ ${cleanName} joined to watch live.`);
+    this.commitAndBroadcast();
+    return { ok: true, spectatorId, state: this.snapshot() };
+  }
+
+  public leaveSpectator(socketId: string): boolean {
+    const specId = this.getSpectatorIdBySocket(socketId);
+    if (!specId) return false;
+    this.spectatorSockets.delete(socketId);
+    for (const [id, sid] of this.spectatorSockets.entries()) {
+      if (sid === socketId) this.spectatorSockets.delete(id);
+    }
+    const spec = this.state.spectators.find((s) => s.id === specId);
+    this.state.spectators = this.state.spectators.filter((s) => s.id !== specId);
+    if (spec) {
+      this.addLog('system', `👁️ ${spec.name} stopped watching.`);
+      this.commitAndBroadcast();
+    }
+    return true;
+  }
+
+  public setSpectatorQueue(spectatorId: string, wantsNextMatch: boolean): ActionResponse {
+    const spec = this.state.spectators.find((s) => s.id === spectatorId);
+    if (!spec) return { ok: false, error: 'Spectator not found.' };
+    spec.wantsNextMatch = Boolean(wantsNextMatch);
+    this.commitAndBroadcast();
+    return { ok: true };
+  }
+
   public hasConnectedHumans(): boolean {
-    return this.state.players.some((p) => p.connected);
+    return this.state.players.some((p) => p.connected) || this.state.spectators.length > 0;
   }
 
   // =========================================================================
@@ -226,7 +354,8 @@ export class GameRoom {
     socketId: string,
     rawName: string,
     preferredToken?: TokenType,
-    preferredColor?: string
+    preferredColor?: string,
+    profileId?: string
   ): { ok: true; payload: RoomJoinedPayload } | { ok: false; error: string } {
     if (this.state.phase !== 'LOBBY') {
       return { ok: false, error: 'This match is already underway. Only seated players can reconnect.' };
@@ -260,6 +389,7 @@ export class GameRoom {
       disconnectedAt: null,
       isHost,
       netWorth: this.state.settings.startingCash,
+      profileId: profileId?.trim().slice(0, 48) || undefined,
     };
 
     this.state.players.push(player);
@@ -297,6 +427,7 @@ export class GameRoom {
     player.disconnectedAt = null;
 
     this.addLog('system', `${player.name} reconnected to their seat.`, player);
+    this.pushPrivateMission(playerId);
     this.commitAndBroadcast(true);
 
     return {
@@ -388,6 +519,24 @@ export class GameRoom {
     }
     if (typeof patch.isPublic === 'boolean') {
       this.state.settings.isPublic = patch.isPublic;
+    }
+    if (patch.mapThemeId && ALL_MAP_THEME_IDS.includes(patch.mapThemeId)) {
+      this.state.settings.mapThemeId = patch.mapThemeId;
+    }
+    if (typeof patch.speedDieEnabled === 'boolean') {
+      this.state.settings.speedDieEnabled = patch.speedDieEnabled;
+    }
+    if (typeof patch.dynamicEconomy === 'boolean') {
+      this.state.settings.dynamicEconomy = patch.dynamicEconomy;
+    }
+    if (typeof patch.skyscrapersEnabled === 'boolean') {
+      this.state.settings.skyscrapersEnabled = patch.skyscrapersEnabled;
+    }
+    if (typeof patch.secretMissions === 'boolean') {
+      this.state.settings.secretMissions = patch.secretMissions;
+    }
+    if (typeof patch.unlockAllTokens === 'boolean') {
+      this.state.settings.unlockAllTokens = patch.unlockAllTokens;
     }
     if (typeof patch.maxPlayers === 'number') {
       this.state.settings.maxPlayers = clampInt(
@@ -504,6 +653,21 @@ export class GameRoom {
       p.isBankrupt = false;
     }
     this.state.properties = createInitialProperties();
+
+    // Auto-seat queued spectators into open seats on rematch!
+    const queuedSpecs = this.state.spectators.filter((s) => s.wantsNextMatch);
+    for (const spec of queuedSpecs) {
+      if (this.state.players.length >= this.state.settings.maxPlayers) break;
+      const sockId = this.spectatorSockets.get(spec.id);
+      if (!sockId) continue;
+      this.spectatorSockets.delete(spec.id);
+      this.state.spectators = this.state.spectators.filter((s) => s.id !== spec.id);
+      const seat = this.joinPlayer(sockId, spec.name);
+      if (seat.ok && this.broadcaster.onSpectatorPromoted) {
+        this.broadcaster.onSpectatorPromoted(sockId, seat.payload);
+      }
+    }
+
     this.addLog('system', `${host.name} returned the room to the Lobby for a rematch!`);
     this.commitAndBroadcast(true);
     return { ok: true };
@@ -527,19 +691,48 @@ export class GameRoom {
     this.state.properties = createInitialProperties();
     this.state.housesRemaining = TOTAL_HOUSES_BANK;
     this.state.hotelsRemaining = TOTAL_HOTELS_BANK;
+    this.state.skyscrapersRemaining = TOTAL_SKYSCRAPERS_BANK;
     this.state.freeParkingPot = 0;
+    this.state.activeMarketEvent = null;
     this.state.pendingTrades = [];
     this.state.pendingDebt = null;
     this.state.auction = null;
     this.state.lastRoll = null;
     this.state.lastCard = null;
     this.state.winnerId = null;
+    this.state.pendingBusOptions = null;
+    this.state.fxEvents = [];
+    this.state.matchStats = {};
+    for (const p of this.state.players) {
+      this.state.matchStats[p.id] = createEmptyMatchStats();
+    }
     this.state.turnOrder = shuffleDeck(this.state.players.map((p) => p.id));
     this.state.activePlayerId = this.state.turnOrder[0];
     this.state.turnNumber = 1;
+    this.state.turnHistory = [
+      {
+        turn: 1,
+        netWorths: Object.fromEntries(this.state.players.map((p) => [p.id, p.netWorth])),
+      },
+    ];
     this.state.doublesStreak = 0;
     this.state.canRollAgain = false;
     this.state.phase = 'AWAITING_ROLL';
+
+    // Privately deal 1 Secret Tycoon Mission per player when enabled
+    this.secretMissions.clear();
+    if (this.state.settings.secretMissions) {
+      const shuffledTemplates = shuffleDeck(SECRET_MISSION_TEMPLATES);
+      this.state.players.forEach((p, idx) => {
+        const template = shuffledTemplates[idx % shuffledTemplates.length];
+        const mission = createMissionForPlayer(template, idx);
+        this.secretMissions.set(p.id, mission);
+        this.pushPrivateMission(p.id);
+      });
+    } else {
+      for (const p of this.state.players) this.pushPrivateMission(p.id);
+    }
+
     this.resetTurnTimer();
   }
 
@@ -557,10 +750,12 @@ export class GameRoom {
     const player = getPlayer(this.state, playerId);
     if (!player || player.isBankrupt) return { ok: false, error: 'Player is not active.' };
 
-    const { d1, d2, total, isDoubles } = rollServerDice();
+    const speedActive = Boolean(this.state.settings.speedDieEnabled && !player.inJail);
+    const { d1, d2, speedDie, total, isDoubles, isTriples } = rollServerDice(speedActive);
     const fromPos = player.position;
     const rollId = `roll_${Date.now()}_${generateToken(4)}`;
     this.state.lastCard = null;
+    this.state.pendingBusOptions = null;
 
     // --- JAIL ROLL HANDLING ---
     if (player.inJail) {
@@ -672,6 +867,37 @@ export class GameRoom {
       return { ok: true };
     }
 
+    // --- SPEED DIE TRIPLES (1-1-1, 2-2-2, 3-3-3): Pick ANY tile on the board! ---
+    if (isTriples && speedDie) {
+      this.state.doublesStreak = 0;
+      this.state.canRollAgain = false;
+      this.state.lastRoll = {
+        rollId,
+        d1,
+        d2,
+        speedDie,
+        isTriples: true,
+        total,
+        isDoubles: false,
+        playerId,
+        fromPos,
+        toPos: fromPos,
+        passedGo: false,
+        teleported: false,
+        path: [],
+        timestamp: Date.now(),
+      };
+      this.state.phase = 'AWAITING_SPEED_TELEPORT';
+      this.resetTurnTimer();
+      this.addLog(
+        'roll',
+        `${player.name} rolled TRIPLES (${d1}-${d2}-${speedDie})! Choose ANY tile on the board to teleport!`,
+        player
+      );
+      this.commitAndBroadcast();
+      return { ok: true };
+    }
+
     // --- STANDARD ROLL HANDLING ---
     if (isDoubles) {
       this.state.doublesStreak += 1;
@@ -685,6 +911,7 @@ export class GameRoom {
           rollId,
           d1,
           d2,
+          speedDie,
           total,
           isDoubles: true,
           playerId,
@@ -696,6 +923,7 @@ export class GameRoom {
           timestamp: Date.now(),
         };
         this.state.phase = 'AWAITING_END_TURN';
+        this.pushFx({ kind: 'JAIL_SLAM', playerId });
         this.addLog(
           'jail',
           `${player.name} rolled 3 consecutive doubles (${d1}+${d2}) — sent to Jail for speeding!`,
@@ -710,21 +938,77 @@ export class GameRoom {
       this.state.canRollAgain = false;
     }
 
-    const rawNext = fromPos + total;
-    const passedGo = rawNext >= 40;
-    const toPos = rawNext % 40;
-    const path = buildStepPath(fromPos, toPos);
+    // --- SPEED DIE BUS CHOICE (Choose d1, d2, or d1+d2!) ---
+    if (speedDie === 'BUS') {
+      this.state.pendingBusOptions = { d1, d2, sum: d1 + d2 };
+      this.state.lastRoll = {
+        rollId,
+        d1,
+        d2,
+        speedDie,
+        total: d1 + d2,
+        isDoubles,
+        playerId,
+        fromPos,
+        toPos: fromPos,
+        passedGo: false,
+        teleported: false,
+        path: [],
+        timestamp: Date.now(),
+      };
+      this.state.phase = 'AWAITING_BUS_CHOICE';
+      this.resetTurnTimer();
+      this.addLog(
+        'roll',
+        `${player.name} rolled ${d1} + ${d2} + 🚌 BUS! Choose to advance ${d1}, ${d2}, or ${d1 + d2} spaces.`,
+        player
+      );
+      this.commitAndBroadcast();
+      return { ok: true };
+    }
+
+    let rawNext = fromPos + total;
+    let passedGo = rawNext >= 40;
+    let toPos = rawNext % 40;
+    let path = buildStepPath(fromPos, toPos);
+    let mrMonopolyTargetName: string | null = null;
+
+    // --- SPEED DIE MR. MONOPOLY BONUS JUMP ---
+    if (speedDie === 'MR_MONOPOLY' && toPos !== 30) {
+      const jump = findNextMrMonopolyTarget(this.state, playerId, toPos);
+      if (jump && jump.tileId !== toPos) {
+        const extraPath = buildStepPath(toPos, jump.tileId);
+        path = [...path, ...extraPath];
+        if (jump.passedGo) passedGo = true;
+        toPos = jump.tileId;
+        mrMonopolyTargetName = getThemedTileName(
+          toPos,
+          getTile(toPos).name,
+          this.state.settings.mapThemeId
+        );
+      }
+    }
+
     player.position = toPos;
 
     if (passedGo) {
       player.cash += GO_SALARY;
       recomputeAllNetWorths(this.state);
+      this.pushFx({
+        kind: 'CASH_TRANSFER',
+        fromId: 'BANK',
+        toId: playerId,
+        amount: GO_SALARY,
+        tileId: 0,
+        label: 'GO!',
+      });
     }
 
     this.state.lastRoll = {
       rollId,
       d1,
       d2,
+      speedDie,
       total,
       isDoubles,
       playerId,
@@ -736,14 +1020,139 @@ export class GameRoom {
       timestamp: Date.now(),
     };
 
-    const destTile = getTile(toPos);
+    const destName = getThemedTileName(toPos, getTile(toPos).name, this.state.settings.mapThemeId);
+    const speedTag =
+      typeof speedDie === 'number'
+        ? ` + ⚡${speedDie}`
+        : speedDie === 'MR_MONOPOLY'
+          ? ' + 🎩 Tycoon'
+          : '';
     this.addLog(
       'roll',
-      `${player.name} rolled ${d1} + ${d2} = ${total}${isDoubles ? ' (DOUBLES!)' : ''} → ${destTile.name}${passedGo ? ' (+$200 GO)' : ''}.`,
+      `${player.name} rolled ${d1} + ${d2}${speedTag} = ${total}${isDoubles ? ' (DOUBLES!)' : ''} → ${mrMonopolyTargetName ? `🎩 ${mrMonopolyTargetName}` : destName}${passedGo ? ' (+GO)' : ''}.`,
       player
     );
 
     this.resolveLanding(playerId, toPos, total);
+    this.commitAndBroadcast();
+    return { ok: true };
+  }
+
+  public chooseBusMove(playerId: string, steps: number): ActionResponse {
+    if (
+      this.state.phase !== 'AWAITING_BUS_CHOICE' ||
+      this.state.activePlayerId !== playerId ||
+      !this.state.pendingBusOptions
+    ) {
+      return { ok: false, error: 'No Speed Die Bus move is pending.' };
+    }
+    const opts = this.state.pendingBusOptions;
+    if (steps !== opts.d1 && steps !== opts.d2 && steps !== opts.sum) {
+      return { ok: false, error: `Choose ${opts.d1}, ${opts.d2}, or ${opts.sum} spaces.` };
+    }
+    const player = getPlayer(this.state, playerId)!;
+    const fromPos = player.position;
+    const rawNext = fromPos + steps;
+    const passedGo = rawNext >= 40;
+    const toPos = rawNext % 40;
+    const path = buildStepPath(fromPos, toPos);
+    player.position = toPos;
+    this.state.pendingBusOptions = null;
+
+    if (passedGo) {
+      player.cash += GO_SALARY;
+      recomputeAllNetWorths(this.state);
+      this.pushFx({
+        kind: 'CASH_TRANSFER',
+        fromId: 'BANK',
+        toId: playerId,
+        amount: GO_SALARY,
+        tileId: 0,
+        label: 'GO!',
+      });
+    }
+
+    const rollId = `bus_${Date.now()}_${generateToken(4)}`;
+    this.state.lastRoll = {
+      rollId,
+      d1: opts.d1,
+      d2: opts.d2,
+      speedDie: 'BUS',
+      total: steps,
+      isDoubles: opts.d1 === opts.d2,
+      playerId,
+      fromPos,
+      toPos,
+      passedGo,
+      teleported: false,
+      path,
+      timestamp: Date.now(),
+    };
+
+    const destName = getThemedTileName(toPos, getTile(toPos).name, this.state.settings.mapThemeId);
+    this.addLog(
+      'roll',
+      `🚌 ${player.name} took the Express Bus ${steps} space${steps === 1 ? '' : 's'} → ${destName}${passedGo ? ' (+GO)' : ''}.`,
+      player
+    );
+
+    this.resolveLanding(playerId, toPos, steps);
+    this.commitAndBroadcast();
+    return { ok: true };
+  }
+
+  public chooseSpeedTeleport(playerId: string, tileId: number): ActionResponse {
+    if (this.state.phase !== 'AWAITING_SPEED_TELEPORT' || this.state.activePlayerId !== playerId) {
+      return { ok: false, error: 'No Speed Die Triples teleport is pending.' };
+    }
+    const target = Math.floor(tileId);
+    if (!Number.isInteger(target) || target < 0 || target > 39) {
+      return { ok: false, error: 'Invalid destination tile.' };
+    }
+    const player = getPlayer(this.state, playerId)!;
+    const fromPos = player.position;
+    const passedGo = target !== fromPos && target < fromPos;
+    player.position = target;
+
+    if (passedGo) {
+      player.cash += GO_SALARY;
+      recomputeAllNetWorths(this.state);
+      this.pushFx({
+        kind: 'CASH_TRANSFER',
+        fromId: 'BANK',
+        toId: playerId,
+        amount: GO_SALARY,
+        tileId: 0,
+        label: 'GO!',
+      });
+    }
+
+    const rollId = `trip_${Date.now()}_${generateToken(4)}`;
+    this.state.lastRoll = {
+      rollId,
+      d1: this.state.lastRoll?.d1 ?? 1,
+      d2: this.state.lastRoll?.d2 ?? 1,
+      speedDie: this.state.lastRoll?.speedDie,
+      isTriples: true,
+      total: this.state.lastRoll?.total ?? 3,
+      isDoubles: false,
+      playerId,
+      fromPos,
+      toPos: target,
+      passedGo,
+      teleported: true,
+      path: [target],
+      timestamp: Date.now(),
+    };
+
+    const destName = getThemedTileName(target, getTile(target).name, this.state.settings.mapThemeId);
+    this.addLog(
+      'roll',
+      `⚡ ${player.name} used Triples Teleport → ${destName}${passedGo ? ' (+GO)' : ''}!`,
+      player
+    );
+
+    this.resolveLanding(playerId, target, this.state.lastRoll.total);
     this.commitAndBroadcast();
     return { ok: true };
   }
@@ -937,9 +1346,18 @@ export class GameRoom {
 
     const player = getPlayer(this.state, playerId)!;
     const tile = getTile(tileId);
+    const prop = this.state.properties[tileId];
+    this.getOrCreateStats(playerId).structuresBuilt += 1;
+    this.pushFx({
+      kind: 'STRUCTURE_SLAM',
+      playerId,
+      tileId,
+      level: prop?.houses ?? 1,
+    });
+    const label = res.isSkyscraper ? 'Skyscraper Landmark' : res.isHotel ? 'Hotel' : 'House';
     this.addLog(
       'build',
-      `${player.name} built a ${res.isHotel ? 'Hotel' : 'House'} on ${tile.name} (-$${res.cost}).`,
+      `${player.name} built a ${label} on ${getThemedTileName(tileId, tile.name, this.state.settings.mapThemeId)} (-${res.cost}).`,
       player,
       -(res.cost ?? 0)
     );
@@ -956,9 +1374,10 @@ export class GameRoom {
 
     const player = getPlayer(this.state, playerId)!;
     const tile = getTile(tileId);
+    const soldLabel = res.wasSkyscraper ? 'Skyscraper' : res.wasHotel ? 'Hotel' : 'House';
     this.addLog(
       'build',
-      `${player.name} sold a ${res.wasHotel ? 'Hotel' : 'House'} on ${tile.name} (+$${res.refund}).`,
+      `${player.name} sold a ${soldLabel} on ${getThemedTileName(tileId, tile.name, this.state.settings.mapThemeId)} (+${res.refund}).`,
       player,
       res.refund
     );
@@ -1014,7 +1433,9 @@ export class GameRoom {
       requestTileIds: number[];
       offerJailCards: number;
       requestJailCards: number;
-    }
+      note?: string;
+    },
+    revision = 1
   ): ActionResponse {
     if (this.state.phase === 'LOBBY' || this.state.phase === 'GAME_OVER' || this.state.phase === 'AUCTION') {
       return { ok: false, error: 'Trading is paused during Lobby, Auction, or Game Over.' };
@@ -1034,9 +1455,12 @@ export class GameRoom {
     const check = validateTradeOffer(this.state, offerInput);
     if (!check.valid) return { ok: false, error: check.reason };
 
+    const cleanNote = payload.note?.trim().slice(0, 120) || undefined;
     const offer: TradeOffer = {
       id: `tr_${Date.now()}_${generateToken(4)}`,
       ...offerInput,
+      revision,
+      note: cleanNote,
       status: 'PENDING',
       createdAt: Date.now(),
     };
@@ -1048,9 +1472,44 @@ export class GameRoom {
 
     const from = getPlayer(this.state, fromPlayerId)!;
     const to = getPlayer(this.state, payload.toPlayerId)!;
-    this.addLog('trade', `${from.name} proposed a trade to ${to.name}.`, from);
+    this.addLog(
+      'trade',
+      `${from.name} sent a ${revision > 1 ? `counter-offer (v${revision})` : 'trade proposal'} to ${to.name}${cleanNote ? `: "${cleanNote}"` : '.'}`,
+      from
+    );
     this.commitAndBroadcast();
     return { ok: true };
+  }
+
+  public counterTrade(
+    playerId: string,
+    originalTradeId: string,
+    payload: {
+      offerCash: number;
+      requestCash: number;
+      offerTileIds: number[];
+      requestTileIds: number[];
+      offerJailCards: number;
+      requestJailCards: number;
+      note?: string;
+    }
+  ): ActionResponse {
+    const original = this.state.pendingTrades.find(
+      (t) => t.id === originalTradeId && t.status === 'PENDING'
+    );
+    if (!original) return { ok: false, error: 'Original trade offer is no longer active.' };
+    if (original.toPlayerId !== playerId) {
+      return { ok: false, error: 'Only the recipient can counter-offer this trade.' };
+    }
+    original.status = 'CANCELLED';
+    return this.proposeTrade(
+      playerId,
+      {
+        toPlayerId: original.fromPlayerId,
+        ...payload,
+      },
+      (original.revision ?? 1) + 1
+    );
   }
 
   public acceptTrade(playerId: string, tradeId: string): ActionResponse {
@@ -1068,6 +1527,8 @@ export class GameRoom {
     }
 
     trade.status = 'ACCEPTED';
+    this.getOrCreateStats(trade.fromPlayerId).tradesCompleted += 1;
+    this.getOrCreateStats(trade.toPlayerId).tradesCompleted += 1;
     const from = getPlayer(this.state, trade.fromPlayerId)!;
     const to = getPlayer(this.state, trade.toPlayerId)!;
     this.addLog('trade', `${to.name} accepted ${from.name}'s trade proposal!`, to);
@@ -1166,6 +1627,7 @@ export class GameRoom {
     this.pendingPostBailRoll = null;
 
     const { winnerId } = resolveBankruptcy(this.state, playerId, creditorId);
+    this.pushFx({ kind: 'BANKRUPTCY_SPOTLIGHT', playerId });
     this.addLog(
       'bankruptcy',
       `${player.name} declared BANKRUPTCY! Assets transferred to ${creditorName}.`,
@@ -1176,6 +1638,8 @@ export class GameRoom {
       const winner = getPlayer(this.state, winnerId)!;
       this.addLog('system', `🏆 ${winner.name} wins METROPOLIS TYCOON 3D!`, winner);
       this.stopTickLoop();
+      this.recordTurnHistorySnapshot();
+      this.broadcaster.onMatchFinished?.(this.snapshot());
     } else if (this.state.activePlayerId === playerId) {
       this.advanceToNextTurn();
     }
@@ -1197,15 +1661,34 @@ export class GameRoom {
     return { ok: true };
   }
 
-  public sendChat(playerId: string, rawMessage: string): ActionResponse {
-    const player = getPlayer(this.state, playerId);
-    if (!player) return { ok: false, error: 'Player not in room.' };
+  public sendChat(participantId: string, rawMessage: string): ActionResponse {
     const text = rawMessage.trim().slice(0, 220);
     if (!text) return { ok: false, error: 'Empty message.' };
 
-    this.addLog('chat', text, player);
-    this.commitAndBroadcast();
-    return { ok: true };
+    const player = getPlayer(this.state, participantId);
+    if (player) {
+      this.addLog('chat', text, player);
+      this.commitAndBroadcast();
+      return { ok: true };
+    }
+    const spec = this.state.spectators.find((s) => s.id === participantId);
+    if (spec) {
+      this.state.logs.push({
+        id: `log_${Date.now()}_${generateToken(3)}`,
+        type: 'chat',
+        message: text,
+        playerId: spec.id,
+        playerName: `👁️ ${spec.name}`,
+        playerColor: '#94a3b8',
+        timestamp: Date.now(),
+      });
+      if (this.state.logs.length > MAX_LOGS) {
+        this.state.logs.splice(0, this.state.logs.length - MAX_LOGS);
+      }
+      this.commitAndBroadcast();
+      return { ok: true };
+    }
+    return { ok: false, error: 'Participant not in room.' };
   }
 
   public sendEmote(playerId: string, emote: string): ActionResponse {
@@ -1248,6 +1731,13 @@ export class GameRoom {
           this.state.freeParkingPot = 0;
           player.cash += pot;
           recomputeAllNetWorths(this.state);
+          this.pushFx({
+            kind: 'JACKPOT_BURST',
+            playerId,
+            amount: pot,
+            tileId: 20,
+            label: 'JACKPOT!',
+          });
           this.addLog('card', `${player.name} collected the $${pot} Vacation Cash jackpot!`, player, pot);
         }
         this.finishMoveStep();
@@ -1257,6 +1747,7 @@ export class GameRoom {
         player.position = JAIL_TILE;
         player.inJail = true;
         player.jailTurns = 0;
+        this.getOrCreateStats(playerId).jailVisits += 1;
         this.state.doublesStreak = 0;
         this.state.canRollAgain = false;
         if (this.state.lastRoll && this.state.lastRoll.playerId === playerId) {
@@ -1264,11 +1755,19 @@ export class GameRoom {
           this.state.lastRoll.teleported = true;
         }
         this.state.phase = 'AWAITING_END_TURN';
+        this.pushFx({ kind: 'JAIL_SLAM', playerId });
         this.addLog('jail', `${player.name} landed on Go To Jail and was locked up!`, player);
         return;
 
       case 'tax': {
-        const amount = tile.taxAmount ?? 100;
+        const baseTax = tile.taxAmount ?? 100;
+        const mult = this.state.activeMarketEvent?.taxMultiplier ?? 1;
+        const amount = Math.round(baseTax * mult);
+        if (amount <= 0) {
+          this.addLog('tax', `🏛️ Civic Tax Relief waived ${tile.name} for ${player.name}!`, player);
+          this.finishMoveStep();
+          return;
+        }
         this.chargePlayer(playerId, 'BANK', amount, tile.name, 'tax');
         return;
       }
@@ -1359,6 +1858,13 @@ export class GameRoom {
       case 'COLLECT':
         player.cash += eff.amount;
         recomputeAllNetWorths(this.state);
+        this.pushFx({
+          kind: 'CASH_TRANSFER',
+          fromId: 'BANK',
+          toId: playerId,
+          amount: eff.amount,
+          tileId: player.position,
+        });
         this.finishMoveStep();
         return;
 
@@ -1378,6 +1884,7 @@ export class GameRoom {
         this.state.doublesStreak = 0;
         this.state.canRollAgain = false;
         this.state.phase = 'AWAITING_END_TURN';
+        this.pushFx({ kind: 'JAIL_SLAM', playerId });
         return;
 
       case 'COLLECT_FROM_EACH': {
@@ -1387,6 +1894,15 @@ export class GameRoom {
           const paid = Math.min(other.cash, eff.amount);
           other.cash -= paid;
           collected += paid;
+          if (paid > 0) {
+            this.pushFx({
+              kind: 'CASH_TRANSFER',
+              fromId: other.id,
+              toId: playerId,
+              amount: paid,
+              tileId: player.position,
+            });
+          }
         }
         player.cash += collected;
         recomputeAllNetWorths(this.state);
@@ -1399,7 +1915,16 @@ export class GameRoom {
         const totalOwed = others.length * eff.amount;
         if (player.cash >= totalOwed) {
           player.cash -= totalOwed;
-          for (const other of others) other.cash += eff.amount;
+          for (const other of others) {
+            other.cash += eff.amount;
+            this.pushFx({
+              kind: 'CASH_TRANSFER',
+              fromId: playerId,
+              toId: other.id,
+              amount: eff.amount,
+              tileId: player.position,
+            });
+          }
           recomputeAllNetWorths(this.state);
           this.finishMoveStep();
         } else {
@@ -1425,6 +1950,14 @@ export class GameRoom {
         if (passedGo) {
           player.cash += GO_SALARY;
           recomputeAllNetWorths(this.state);
+          this.pushFx({
+            kind: 'CASH_TRANSFER',
+            fromId: 'BANK',
+            toId: playerId,
+            amount: GO_SALARY,
+            tileId: 0,
+            label: 'GO!',
+          });
         }
         this.resolveLanding(playerId, eff.tileId, diceTotal);
         return;
@@ -1436,6 +1969,14 @@ export class GameRoom {
         if (passedGo) {
           player.cash += GO_SALARY;
           recomputeAllNetWorths(this.state);
+          this.pushFx({
+            kind: 'CASH_TRANSFER',
+            fromId: 'BANK',
+            toId: playerId,
+            amount: GO_SALARY,
+            tileId: 0,
+            label: 'GO!',
+          });
         }
         this.resolveLanding(playerId, tileId, diceTotal, eff.rentMultiplier);
         return;
@@ -1464,11 +2005,32 @@ export class GameRoom {
         if (this.state.settings.freeParkingJackpot) {
           this.state.freeParkingPot += amount;
         }
+        this.pushFx({
+          kind: 'CASH_TRANSFER',
+          fromId: debtorId,
+          toId: 'BANK',
+          amount,
+          tileId: debtor.position,
+        });
         this.addLog(logType, `${debtor.name} paid $${amount} (${reason}).`, debtor, -amount);
       } else {
         const creditor = getPlayer(this.state, creditorId);
         if (creditor && !creditor.isBankrupt) {
           creditor.cash += amount;
+          if (logType === 'rent') {
+            const cStats = this.getOrCreateStats(creditorId);
+            cStats.rentCollected += amount;
+            if (amount > cStats.biggestSingleRent) cStats.biggestSingleRent = amount;
+            this.getOrCreateStats(debtorId).rentPaid += amount;
+          }
+          this.pushFx({
+            kind: 'CASH_TRANSFER',
+            fromId: debtorId,
+            toId: creditorId,
+            amount,
+            tileId: debtor.position,
+            label: logType === 'rent' ? 'RENT' : undefined,
+          });
           this.addLog(
             logType,
             `${debtor.name} paid $${amount} to ${creditor.name} (${reason}).`,
@@ -1559,6 +2121,7 @@ export class GameRoom {
       if (winner && !winner.isBankrupt && winner.cash >= auction.highestBid) {
         winner.cash -= auction.highestBid;
         prop.ownerId = winner.id;
+        this.getOrCreateStats(winner.id).auctionsWon += 1;
         recomputeAllNetWorths(this.state);
         this.addLog(
           'auction',
@@ -1603,6 +2166,8 @@ export class GameRoom {
       this.state.phase = 'GAME_OVER';
       this.state.turnEndsAt = null;
       this.stopTickLoop();
+      this.recordTurnHistorySnapshot();
+      this.broadcaster.onMatchFinished?.(this.snapshot());
       return;
     }
 
@@ -1626,7 +2191,35 @@ export class GameRoom {
     this.state.canRollAgain = false;
     this.state.pendingBuyTileId = null;
     this.state.buyDecisionEndsAt = null;
+    this.state.pendingBusOptions = null;
     this.state.phase = 'AWAITING_ROLL';
+
+    // Record compact Net Worth timeline snapshot for analytics chart
+    this.recordTurnHistorySnapshot();
+
+    // Advance or trigger City News Market Event cycle when enabled
+    if (this.state.settings.dynamicEconomy) {
+      if (this.state.activeMarketEvent) {
+        this.state.activeMarketEvent.turnsRemaining -= 1;
+        if (this.state.activeMarketEvent.turnsRemaining <= 0) {
+          this.addLog(
+            'system',
+            `📰 Market Event ended: ${this.state.activeMarketEvent.title}.`
+          );
+          this.state.activeMarketEvent = null;
+        }
+      }
+      const cadence = Math.max(4, aliveIds.length * 2);
+      if (!this.state.activeMarketEvent && this.state.turnNumber >= 4 && this.state.turnNumber % cadence === 0) {
+        const nextEvt = rollNextMarketEvent(undefined, Math.max(4, aliveIds.length * 2));
+        this.state.activeMarketEvent = nextEvt;
+        this.addLog(
+          'system',
+          `📰 BREAKING NEWS: ${nextEvt.emoji} ${nextEvt.title} — ${nextEvt.description}`
+        );
+      }
+    }
+
     this.resetTurnTimer();
   }
 
@@ -1689,6 +2282,10 @@ export class GameRoom {
       this.addLog('system', `Turn clock expired for ${actor.name} — auto-advancing.`, actor);
       if (this.state.phase === 'AWAITING_ROLL') {
         this.rollDice(actor.id);
+      } else if (this.state.phase === 'AWAITING_BUS_CHOICE' && this.state.pendingBusOptions) {
+        this.chooseBusMove(actor.id, this.state.pendingBusOptions.sum);
+      } else if (this.state.phase === 'AWAITING_SPEED_TELEPORT') {
+        this.chooseSpeedTeleport(actor.id, (actor.position + 3) % 40);
       } else if (this.state.phase === 'AWAITING_BUY_DECISION') {
         this.declineProperty(actor.id);
       } else if (this.state.phase === 'AWAITING_DEBT_RESOLUTION') {
@@ -1712,7 +2309,71 @@ export class GameRoom {
     if (preferred && ALL_TOKENS.includes(preferred) && !taken.has(preferred)) {
       return preferred;
     }
-    return ALL_TOKENS.find((t) => !taken.has(t)) ?? ALL_TOKENS[0];
+    return BASE_TOKENS.find((t) => !taken.has(t)) ?? BASE_TOKENS[0];
+  }
+
+  public getPrivateMissionForPlayer(playerId: string): SecretMission | null {
+    return this.secretMissions.get(playerId) ?? null;
+  }
+
+  private getOrCreateStats(playerId: string): PlayerMatchStats {
+    if (!this.state.matchStats[playerId]) {
+      this.state.matchStats[playerId] = createEmptyMatchStats();
+    }
+    return this.state.matchStats[playerId];
+  }
+
+  private recordTurnHistorySnapshot(): void {
+    const netWorths: Record<string, number> = {};
+    for (const p of this.state.players) {
+      netWorths[p.id] = p.isBankrupt ? 0 : p.netWorth;
+    }
+    this.state.turnHistory.push({ turn: this.state.turnNumber, netWorths });
+    if (this.state.turnHistory.length > 120) {
+      this.state.turnHistory.shift();
+    }
+  }
+
+  private pushPrivateMission(playerId: string): void {
+    const sockId = this.playerSockets.get(playerId);
+    if (!sockId || !this.broadcaster.emitPrivateMission) return;
+    const mission = this.secretMissions.get(playerId) ?? null;
+    this.broadcaster.emitPrivateMission(sockId, mission ? { ...mission } : null);
+  }
+
+  private evaluateAllSecretMissions(): void {
+    if (!this.state.settings.secretMissions || this.state.phase === 'LOBBY') return;
+    for (const p of this.state.players) {
+      const mission = this.secretMissions.get(p.id);
+      if (!mission || mission.completed || p.isBankrupt) continue;
+      const stats = this.getOrCreateStats(p.id);
+      const prevProg = mission.progress;
+      const { justCompleted } = evaluateSecretMission(mission, this.state, p.id, {
+        rentCollected: stats.rentCollected,
+        tradesCompleted: stats.tradesCompleted,
+      });
+      if (justCompleted) {
+        p.cash += mission.reward;
+        stats.missionsCompleted += 1;
+        recomputeAllNetWorths(this.state);
+        this.pushFx({
+          kind: 'JACKPOT_BURST',
+          playerId: p.id,
+          amount: mission.reward,
+          tileId: p.position,
+          label: 'MISSION!',
+        });
+        this.addLog(
+          'card',
+          `🎯 ${p.name} completed Secret Mission "${mission.title}" and earned +${mission.reward}!`,
+          p,
+          mission.reward
+        );
+        this.pushPrivateMission(p.id);
+      } else if (mission.progress !== prevProg) {
+        this.pushPrivateMission(p.id);
+      }
+    }
   }
 
   private pickAvailableColor(preferred?: string): string {
@@ -1721,6 +2382,25 @@ export class GameRoom {
       return preferred;
     }
     return PLAYER_COLORS.find((c) => !taken.has(c)) ?? PLAYER_COLORS[this.state.players.length % PLAYER_COLORS.length];
+  }
+
+  private pushFx(
+    event:
+      | Omit<Extract<FxEvent, { kind: 'CASH_TRANSFER' }>, 'id' | 'timestamp'>
+      | Omit<Extract<FxEvent, { kind: 'JAIL_SLAM' }>, 'id' | 'timestamp'>
+      | Omit<Extract<FxEvent, { kind: 'JACKPOT_BURST' }>, 'id' | 'timestamp'>
+      | Omit<Extract<FxEvent, { kind: 'STRUCTURE_SLAM' }>, 'id' | 'timestamp'>
+      | Omit<Extract<FxEvent, { kind: 'BANKRUPTCY_SPOTLIGHT' }>, 'id' | 'timestamp'>
+  ): void {
+    const full = {
+      ...event,
+      id: `fx_${Date.now()}_${generateToken(3)}`,
+      timestamp: Date.now(),
+    } as FxEvent;
+    this.state.fxEvents.push(full);
+    if (this.state.fxEvents.length > MAX_FX_EVENTS) {
+      this.state.fxEvents.splice(0, this.state.fxEvents.length - MAX_FX_EVENTS);
+    }
   }
 
   private addLog(type: LogEntryType, message: string, player?: PlayerState, amount?: number): void {
@@ -1746,6 +2426,7 @@ export class GameRoom {
   }
 
   private commitAndBroadcast(updatePublicList = false): void {
+    this.evaluateAllSecretMissions();
     this.state.stateVersion += 1;
     this.state.serverTime = Date.now();
     this.broadcaster.emitState(this.state.roomCode, this.snapshot());
@@ -1754,6 +2435,19 @@ export class GameRoom {
       this.broadcaster.emitPublicRooms();
     }
   }
+}
+
+function createEmptyMatchStats(): PlayerMatchStats {
+  return {
+    rentCollected: 0,
+    rentPaid: 0,
+    biggestSingleRent: 0,
+    jailVisits: 0,
+    auctionsWon: 0,
+    tradesCompleted: 0,
+    structuresBuilt: 0,
+    missionsCompleted: 0,
+  };
 }
 
 function clampInt(val: number, min: number, max: number): number {

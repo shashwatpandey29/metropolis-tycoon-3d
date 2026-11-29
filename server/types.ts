@@ -1,10 +1,18 @@
+export type MapThemeId = 'metropolis' | 'neon_tokyo' | 'royal_india' | 'monte_carlo';
+
+export type SpeedDieFace = 1 | 2 | 3 | 'MR_MONOPOLY' | 'BUS';
+
 export type TokenType =
   | 'top_hat'
   | 'roadster'
   | 'battleship'
   | 'scottie_dog'
   | 'thimble'
-  | 'wheelbarrow';
+  | 'wheelbarrow'
+  | 'golden_crown'
+  | 'vintage_biplane'
+  | 'luxury_yacht'
+  | 'cyber_drone';
 
 export type ColorGroup =
   | 'brown'
@@ -89,11 +97,14 @@ export interface PlayerState {
   disconnectedAt: number | null;
   isHost: boolean;
   netWorth: number;
+  profileId?: string;
 }
 
 export type GamePhase =
   | 'LOBBY'
   | 'AWAITING_ROLL'
+  | 'AWAITING_BUS_CHOICE'
+  | 'AWAITING_SPEED_TELEPORT'
   | 'AWAITING_BUY_DECISION'
   | 'AUCTION'
   | 'AWAITING_DEBT_RESOLUTION'
@@ -128,14 +139,93 @@ export interface TradeOffer {
   requestTileIds: number[];
   offerJailCards: number;
   requestJailCards: number;
+  revision?: number;
+  note?: string;
   status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
   createdAt: number;
+}
+
+export interface SpectatorState {
+  id: string;
+  name: string;
+  joinedAt: number;
+  wantsNextMatch: boolean;
+}
+
+export interface VoicePeer {
+  socketId: string;
+  participantId: string;
+  name: string;
+  color: string;
+  muted: boolean;
+  speaking: boolean;
+}
+
+export interface ActiveMarketEvent {
+  id: string;
+  title: string;
+  description: string;
+  emoji: string;
+  turnsRemaining: number;
+  rentMultiplier?: number;
+  railroadRentMultiplier?: number;
+  buildCostMultiplier?: number;
+  taxMultiplier?: number;
+  goSalaryBonus?: number;
+}
+
+export interface SecretMission {
+  id: string;
+  title: string;
+  description: string;
+  reward: number;
+  kind:
+    | 'RAIL_BARON'
+    | 'LANDLORD_MOGUL'
+    | 'ARCHITECT'
+    | 'HIGH_ROLLER'
+    | 'DEAL_BROKER'
+    | 'MONOPOLIST';
+  target: number;
+  progress: number;
+  completed: boolean;
+}
+
+export interface PlayerMatchStats {
+  rentCollected: number;
+  rentPaid: number;
+  biggestSingleRent: number;
+  jailVisits: number;
+  auctionsWon: number;
+  tradesCompleted: number;
+  structuresBuilt: number;
+  missionsCompleted: number;
+}
+
+export interface TurnHistoryPoint {
+  turn: number;
+  netWorths: Record<string, number>;
+}
+
+export interface PlayerProfile {
+  profileId: string;
+  displayName: string;
+  gamesPlayed: number;
+  wins: number;
+  lifetimeRentCollected: number;
+  lifetimeTradesCompleted: number;
+  highestNetWorth: number;
+  biggestSingleRent: number;
+  unlockedTokens: TokenType[];
+  updatedAt: number;
 }
 
 export interface DiceRollEvent {
   rollId: string;
   d1: number;
   d2: number;
+  speedDie?: SpeedDieFace;
+  isTriples?: boolean;
   total: number;
   isDoubles: boolean;
   playerId: string;
@@ -163,6 +253,47 @@ export interface PendingDebt {
   amount: number;
   reason: string;
 }
+
+export type FxEvent =
+  | {
+      id: string;
+      kind: 'CASH_TRANSFER';
+      fromId: string | 'BANK';
+      toId: string | 'BANK';
+      amount: number;
+      tileId: number;
+      label?: string;
+      timestamp: number;
+    }
+  | {
+      id: string;
+      kind: 'JAIL_SLAM';
+      playerId: string;
+      timestamp: number;
+    }
+  | {
+      id: string;
+      kind: 'JACKPOT_BURST';
+      playerId: string;
+      amount: number;
+      tileId: number;
+      label?: string;
+      timestamp: number;
+    }
+  | {
+      id: string;
+      kind: 'STRUCTURE_SLAM';
+      playerId: string;
+      tileId: number;
+      level: number;
+      timestamp: number;
+    }
+  | {
+      id: string;
+      kind: 'BANKRUPTCY_SPOTLIGHT';
+      playerId: string;
+      timestamp: number;
+    };
 
 export type LogEntryType =
   | 'roll'
@@ -192,6 +323,8 @@ export interface LogEntry {
 export interface RoomSettings {
   roomName: string;
   isPublic: boolean;
+  mapThemeId: MapThemeId;
+  speedDieEnabled: boolean;
   startingCash: number;
   /** Seconds per turn; 0 = Unlimited (great for friends on voice chat) */
   turnTimerSeconds: number;
@@ -203,6 +336,11 @@ export interface RoomSettings {
   auctionsEnabled: boolean;
   noRentInJail: boolean;
   allowMortgage: boolean;
+  /** Mega v2.0 Strategic Twists & Showcase */
+  dynamicEconomy: boolean;
+  skyscrapersEnabled: boolean;
+  secretMissions: boolean;
+  unlockAllTokens: boolean;
 }
 
 export interface GameState {
@@ -210,6 +348,7 @@ export interface GameState {
   phase: GamePhase;
   settings: RoomSettings;
   players: PlayerState[];
+  spectators: SpectatorState[];
   properties: Record<number, PropertyState>;
   turnOrder: string[];
   activePlayerId: string | null;
@@ -217,17 +356,23 @@ export interface GameState {
   turnEndsAt: number | null;
   buyDecisionEndsAt: number | null;
   pendingBuyTileId: number | null;
+  pendingBusOptions: { d1: number; d2: number; sum: number } | null;
   doublesStreak: number;
   canRollAgain: boolean;
   lastRoll: DiceRollEvent | null;
   lastCard: CardDrawEvent | null;
+  activeMarketEvent: ActiveMarketEvent | null;
   auction: AuctionState | null;
   pendingTrades: TradeOffer[];
   pendingDebt: PendingDebt | null;
   freeParkingPot: number;
   housesRemaining: number;
   hotelsRemaining: number;
+  skyscrapersRemaining: number;
   winnerId: string | null;
+  matchStats: Record<string, PlayerMatchStats>;
+  turnHistory: TurnHistoryPoint[];
+  fxEvents: FxEvent[];
   logs: LogEntry[];
   stateVersion: number;
   serverTime: number;

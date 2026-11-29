@@ -6,7 +6,16 @@ import { Server, type Socket } from 'socket.io';
 import { createPersistenceAdapter, type PersistenceAdapter } from './db.js';
 import { GameRoom, type RoomBroadcaster } from './GameRoom.js';
 import { generateRoomCode } from './rulesEngine.js';
-import type { ActionResponse, PublicRoomSummary, RoomPreview, RoomSettings, TokenType } from './types.js';
+import type {
+  ActionResponse,
+  GameState,
+  PlayerProfile,
+  PublicRoomSummary,
+  RoomPreview,
+  RoomSettings,
+  TokenType,
+  VoicePeer,
+} from './types.js';
 
 const PORT = Number(process.env.PORT || 4000);
 const RAW_CLIENT_URL = (process.env.CLIENT_URL || '*').trim();
@@ -37,7 +46,81 @@ const io = new Server(httpServer, {
 
 const rooms = new Map<string, GameRoom>();
 const socketToRoom = new Map<string, string>();
+const voiceRooms = new Map<string, Map<string, VoicePeer>>();
 let persistence: PersistenceAdapter;
+
+function broadcastVoicePeers(roomCode: string): void {
+  const peers = voiceRooms.get(roomCode);
+  io.to(roomCode).emit('VOICE_PEERS_UPDATE', peers ? Array.from(peers.values()) : []);
+}
+
+function removeSocketFromVoice(socketId: string, roomCode?: string): void {
+  const code = roomCode ?? socketToRoom.get(socketId);
+  if (!code) return;
+  const peers = voiceRooms.get(code);
+  if (peers && peers.delete(socketId)) {
+    if (peers.size === 0) voiceRooms.delete(code);
+    io.to(code).emit('VOICE_PEER_LEFT', { socketId });
+    broadcastVoicePeers(code);
+  }
+}
+
+function computeUnlockedTokens(profile: PlayerProfile): TokenType[] {
+  const unlocked = new Set<TokenType>(profile.unlockedTokens ?? []);
+  if (profile.wins >= 1) unlocked.add('golden_crown');
+  if (profile.gamesPlayed >= 3) unlocked.add('vintage_biplane');
+  if (profile.lifetimeRentCollected >= 2000) unlocked.add('luxury_yacht');
+  if (profile.lifetimeTradesCompleted >= 3) unlocked.add('cyber_drone');
+  return Array.from(unlocked);
+}
+
+async function getOrCreateProfile(profileId: string, displayName?: string): Promise<PlayerProfile> {
+  const existing = persistence ? await persistence.getProfile(profileId) : null;
+  if (existing) {
+    if (displayName?.trim() && existing.displayName !== displayName.trim()) {
+      existing.displayName = displayName.trim().slice(0, 20);
+      existing.updatedAt = Date.now();
+      await persistence?.saveProfile(existing);
+    }
+    return existing;
+  }
+  const fresh: PlayerProfile = {
+    profileId,
+    displayName: displayName?.trim().slice(0, 20) || 'Tycoon',
+    gamesPlayed: 0,
+    wins: 0,
+    lifetimeRentCollected: 0,
+    lifetimeTradesCompleted: 0,
+    highestNetWorth: 0,
+    biggestSingleRent: 0,
+    unlockedTokens: [],
+    updatedAt: Date.now(),
+  };
+  await persistence?.saveProfile(fresh);
+  return fresh;
+}
+
+async function recordMatchFinishedToProfiles(state: GameState): Promise<void> {
+  if (!persistence) return;
+  for (const p of state.players) {
+    if (!p.profileId) continue;
+    const prof = await getOrCreateProfile(p.profileId, p.name);
+    const stats = state.matchStats?.[p.id];
+    prof.displayName = p.name;
+    prof.gamesPlayed += 1;
+    if (state.winnerId === p.id) prof.wins += 1;
+    prof.lifetimeRentCollected += stats?.rentCollected ?? 0;
+    prof.lifetimeTradesCompleted += stats?.tradesCompleted ?? 0;
+    prof.highestNetWorth = Math.max(prof.highestNetWorth, p.netWorth);
+    prof.biggestSingleRent = Math.max(prof.biggestSingleRent, stats?.biggestSingleRent ?? 0);
+    prof.unlockedTokens = computeUnlockedTokens(prof);
+    prof.updatedAt = Date.now();
+    await persistence.saveProfile(prof);
+    io.to(state.roomCode).emit('PROFILE_UPDATED', prof);
+  }
+  const top = await persistence.getTopProfiles(15);
+  io.emit('LEADERBOARD_LIST', top);
+}
 
 const broadcaster: RoomBroadcaster = {
   emitState: (roomCode, state) => {
@@ -58,10 +141,26 @@ const broadcaster: RoomBroadcaster = {
     const sock = io.sockets.sockets.get(socketId);
     const code = socketToRoom.get(socketId);
     if (sock && code) {
+      removeSocketFromVoice(socketId, code);
       void sock.leave(code);
       socketToRoom.delete(socketId);
       sock.emit('KICKED_FROM_ROOM', { message: reason });
     }
+  },
+  onSpectatorPromoted: (socketId, payload) => {
+    const sock = io.sockets.sockets.get(socketId);
+    if (sock) {
+      sock.emit('ROOM_JOINED', payload);
+    }
+  },
+  emitPrivateMission: (socketId, mission) => {
+    const sock = io.sockets.sockets.get(socketId);
+    if (sock) {
+      sock.emit('PRIVATE_MISSION_UPDATE', mission);
+    }
+  },
+  onMatchFinished: (state) => {
+    void recordMatchFinishedToProfiles(state);
   },
 };
 
@@ -125,11 +224,28 @@ app.get('/api/room/:code', (req, res) => {
   res.json({ ok: true, preview: room.getPreview() });
 });
 
+app.get('/api/leaderboard', async (_req, res) => {
+  const top = persistence ? await persistence.getTopProfiles(15) : [];
+  res.json({ ok: true, leaderboard: top });
+});
+
 io.on('connection', (socket) => {
   socket.emit('PUBLIC_ROOMS_LIST', getPublicRooms());
 
   socket.on('LIST_PUBLIC_ROOMS', () => {
     socket.emit('PUBLIC_ROOMS_LIST', getPublicRooms());
+  });
+
+  socket.on('GET_PROFILE', async (payload: { profileId?: string; displayName?: string }) => {
+    const pid = payload?.profileId?.trim().slice(0, 48);
+    if (!pid) return;
+    const prof = await getOrCreateProfile(pid, payload?.displayName);
+    socket.emit('PROFILE_UPDATED', prof);
+  });
+
+  socket.on('GET_LEADERBOARD', async () => {
+    const top = persistence ? await persistence.getTopProfiles(15) : [];
+    socket.emit('LEADERBOARD_LIST', top);
   });
 
   socket.on(
@@ -156,6 +272,7 @@ io.on('connection', (socket) => {
         token?: TokenType;
         color?: string;
         settings?: Partial<RoomSettings>;
+        profileId?: string;
       },
       ack?: (res: ActionResponse) => void
     ) => {
@@ -169,7 +286,8 @@ io.on('connection', (socket) => {
         socket.id,
         payload?.playerName || 'Host',
         payload?.token,
-        payload?.color
+        payload?.color,
+        payload?.profileId
       );
       if (!join.ok) {
         rooms.delete(code);
@@ -192,7 +310,13 @@ io.on('connection', (socket) => {
   socket.on(
     'JOIN_ROOM',
     (
-      payload: { roomCode: string; playerName: string; token?: TokenType; color?: string },
+      payload: {
+        roomCode: string;
+        playerName: string;
+        token?: TokenType;
+        color?: string;
+        profileId?: string;
+      },
       ack?: (res: ActionResponse) => void
     ) => {
       const code = (payload?.roomCode || '').trim().toUpperCase();
@@ -206,7 +330,8 @@ io.on('connection', (socket) => {
         socket.id,
         payload?.playerName || 'Player',
         payload?.token,
-        payload?.color
+        payload?.color,
+        payload?.profileId
       );
       if (!join.ok) {
         respond(socket, ack, { ok: false, error: join.error });
@@ -257,23 +382,85 @@ io.on('connection', (socket) => {
   );
 
   socket.on('LEAVE_ROOM', (ack?: (res: ActionResponse) => void) => {
-    const ctx = getSocketContext(socket);
-    if (!ctx) {
+    const code = socketToRoom.get(socket.id);
+    if (!code) {
       respond(socket, ack, { ok: true });
       return;
     }
-    const res = ctx.room.leavePlayer(ctx.playerId);
-    void socket.leave(ctx.room.roomCode);
-    socketToRoom.delete(socket.id);
-
-    if (ctx.room.state.players.length === 0) {
-      ctx.room.destroy();
-      rooms.delete(ctx.room.roomCode);
-      void persistence.deleteRoom(ctx.room.roomCode);
-      broadcaster.emitPublicRooms();
+    removeSocketFromVoice(socket.id, code);
+    const room = rooms.get(code);
+    if (!room) {
+      socketToRoom.delete(socket.id);
+      respond(socket, ack, { ok: true });
+      return;
     }
-    respond(socket, ack, res);
+
+    const playerId = room.getPlayerIdBySocket(socket.id);
+    if (playerId) {
+      const res = room.leavePlayer(playerId);
+      void socket.leave(code);
+      socketToRoom.delete(socket.id);
+
+      if (room.state.players.length === 0) {
+        room.destroy();
+        rooms.delete(code);
+        void persistence.deleteRoom(code);
+        broadcaster.emitPublicRooms();
+      }
+      respond(socket, ack, res);
+      return;
+    }
+
+    room.leaveSpectator(socket.id);
+    void socket.leave(code);
+    socketToRoom.delete(socket.id);
+    respond(socket, ack, { ok: true });
   });
+
+  socket.on(
+    'JOIN_SPECTATOR',
+    (
+      payload: { roomCode: string; name?: string },
+      ack?: (res: ActionResponse & { spectatorId?: string }) => void
+    ) => {
+      const code = (payload?.roomCode || '').trim().toUpperCase();
+      const room = rooms.get(code);
+      if (!room) {
+        respond(socket, ack, { ok: false, error: `Room "${code}" not found.` });
+        return;
+      }
+      const res = room.joinSpectator(socket.id, payload?.name || 'Spectator');
+      if (!res.ok) {
+        respond(socket, ack, { ok: false, error: res.error });
+        return;
+      }
+      socketToRoom.set(socket.id, code);
+      void socket.join(code);
+      socket.emit('SPECTATOR_JOINED', {
+        roomCode: code,
+        spectatorId: res.spectatorId,
+        state: res.state,
+      });
+      broadcastVoicePeers(code);
+      if (typeof ack === 'function') {
+        ack({ ok: true, roomCode: code, spectatorId: res.spectatorId });
+      }
+    }
+  );
+
+  socket.on(
+    'SET_SPECTATOR_QUEUE',
+    (payload: { wantsNextMatch: boolean }, ack?: (res: ActionResponse) => void) => {
+      const code = socketToRoom.get(socket.id);
+      const room = code ? rooms.get(code) : undefined;
+      const specId = room?.getSpectatorIdBySocket(socket.id);
+      if (!room || !specId) {
+        respond(socket, ack, { ok: false, error: 'Not spectating a room.' });
+        return;
+      }
+      respond(socket, ack, room.setSpectatorQueue(specId, Boolean(payload?.wantsNextMatch)));
+    }
+  );
 
   // --- Lobby & Richup.io Host Controls (Humans-Only) ---
   socket.on('UPDATE_SETTINGS', (patch: Partial<RoomSettings>, ack?: (res: ActionResponse) => void) => {
@@ -318,6 +505,24 @@ io.on('connection', (socket) => {
     if (!ctx) return respond(socket, ack, { ok: false, error: 'Not in a room.' });
     respond(socket, ack, ctx.room.rollDice(ctx.playerId));
   });
+
+  socket.on(
+    'CHOOSE_BUS_MOVE',
+    (payload: { steps: number }, ack?: (res: ActionResponse) => void) => {
+      const ctx = getSocketContext(socket);
+      if (!ctx) return respond(socket, ack, { ok: false, error: 'Not in a room.' });
+      respond(socket, ack, ctx.room.chooseBusMove(ctx.playerId, payload?.steps));
+    }
+  );
+
+  socket.on(
+    'CHOOSE_SPEED_TELEPORT',
+    (payload: { tileId: number }, ack?: (res: ActionResponse) => void) => {
+      const ctx = getSocketContext(socket);
+      if (!ctx) return respond(socket, ack, { ok: false, error: 'Not in a room.' });
+      respond(socket, ack, ctx.room.chooseSpeedTeleport(ctx.playerId, payload?.tileId));
+    }
+  );
 
   socket.on('BUY_PROPERTY', (ack?: (res: ActionResponse) => void) => {
     const ctx = getSocketContext(socket);
@@ -378,12 +583,34 @@ io.on('connection', (socket) => {
         requestTileIds: number[];
         offerJailCards: number;
         requestJailCards: number;
+        note?: string;
       },
       ack?: (res: ActionResponse) => void
     ) => {
       const ctx = getSocketContext(socket);
       if (!ctx) return respond(socket, ack, { ok: false, error: 'Not in a room.' });
       respond(socket, ack, ctx.room.proposeTrade(ctx.playerId, payload));
+    }
+  );
+
+  socket.on(
+    'COUNTER_TRADE',
+    (
+      payload: {
+        originalTradeId: string;
+        offerCash: number;
+        requestCash: number;
+        offerTileIds: number[];
+        requestTileIds: number[];
+        offerJailCards: number;
+        requestJailCards: number;
+        note?: string;
+      },
+      ack?: (res: ActionResponse) => void
+    ) => {
+      const ctx = getSocketContext(socket);
+      if (!ctx) return respond(socket, ack, { ok: false, error: 'Not in a room.' });
+      respond(socket, ack, ctx.room.counterTrade(ctx.playerId, payload?.originalTradeId, payload));
     }
   );
 
@@ -435,11 +662,13 @@ io.on('connection', (socket) => {
     respond(socket, ack, ctx.room.endTurn(ctx.playerId));
   });
 
-  // --- Social ---
+  // --- Social (Players & Live Spectators) ---
   socket.on('SEND_CHAT', (payload: { message: string }, ack?: (res: ActionResponse) => void) => {
-    const ctx = getSocketContext(socket);
-    if (!ctx) return respond(socket, ack, { ok: false, error: 'Not in a room.' });
-    respond(socket, ack, ctx.room.sendChat(ctx.playerId, payload?.message || ''));
+    const code = socketToRoom.get(socket.id);
+    const room = code ? rooms.get(code) : undefined;
+    const partId = room?.getPlayerIdBySocket(socket.id) ?? room?.getSpectatorIdBySocket(socket.id);
+    if (!room || !partId) return respond(socket, ack, { ok: false, error: 'Not in a room.' });
+    respond(socket, ack, room.sendChat(partId, payload?.message || ''));
   });
 
   socket.on('SEND_EMOTE', (payload: { emote: string }, ack?: (res: ActionResponse) => void) => {
@@ -448,13 +677,73 @@ io.on('connection', (socket) => {
     respond(socket, ack, ctx.room.sendEmote(ctx.playerId, payload?.emote || ''));
   });
 
+  // --- Peer-to-Peer WebRTC Voice Chat Signaling (Zero Server Media Bandwidth) ---
+  socket.on('VOICE_JOIN', (ack?: (res: { ok: boolean; peers?: VoicePeer[] }) => void) => {
+    const code = socketToRoom.get(socket.id);
+    const room = code ? rooms.get(code) : undefined;
+    const info = room?.getParticipantInfo(socket.id);
+    if (!code || !room || !info) {
+      if (typeof ack === 'function') ack({ ok: false });
+      return;
+    }
+    let peers = voiceRooms.get(code);
+    if (!peers) {
+      peers = new Map<string, VoicePeer>();
+      voiceRooms.set(code, peers);
+    }
+    const existing = Array.from(peers.values()).filter((p) => p.socketId !== socket.id);
+    const mePeer: VoicePeer = {
+      socketId: socket.id,
+      participantId: info.id,
+      name: info.name,
+      color: info.color,
+      muted: false,
+      speaking: false,
+    };
+    peers.set(socket.id, mePeer);
+    socket.to(code).emit('VOICE_PEER_JOINED', mePeer);
+    broadcastVoicePeers(code);
+    if (typeof ack === 'function') ack({ ok: true, peers: existing });
+  });
+
+  socket.on('VOICE_LEAVE', () => {
+    removeSocketFromVoice(socket.id);
+  });
+
+  socket.on(
+    'VOICE_SIGNAL',
+    (payload: { targetSocketId: string; signal: unknown }) => {
+      const code = socketToRoom.get(socket.id);
+      if (!code || !payload?.targetSocketId) return;
+      const targetCode = socketToRoom.get(payload.targetSocketId);
+      if (targetCode !== code) return; // strictly same-room peers only
+      io.to(payload.targetSocketId).emit('VOICE_SIGNAL', {
+        fromSocketId: socket.id,
+        signal: payload.signal,
+      });
+    }
+  );
+
+  socket.on('VOICE_STATE', (payload: { muted?: boolean; speaking?: boolean }) => {
+    const code = socketToRoom.get(socket.id);
+    if (!code) return;
+    const peers = voiceRooms.get(code);
+    const peer = peers?.get(socket.id);
+    if (!peer) return;
+    if (typeof payload?.muted === 'boolean') peer.muted = payload.muted;
+    if (typeof payload?.speaking === 'boolean') peer.speaking = payload.speaking;
+    broadcastVoicePeers(code);
+  });
+
   socket.on('disconnect', () => {
     const code = socketToRoom.get(socket.id);
+    removeSocketFromVoice(socket.id, code);
     socketToRoom.delete(socket.id);
     if (!code) return;
     const room = rooms.get(code);
     if (!room) return;
     room.handleDisconnect(socket.id);
+    room.leaveSpectator(socket.id);
   });
 });
 

@@ -221,4 +221,160 @@ describe('METROPOLIS TYCOON 3D — Humans-Only Richup.io Rules & GameRoom', () =
     assert.equal(room.rematch(p1Id).ok, true);
     assert.equal(s.phase, 'LOBBY');
   });
+
+  it('supports Mega v2.0 World Maps, Speed Die Bus choice, Triples teleport, and FX event ring buffer', () => {
+    const room = new GameRoom('V2MAPS', createMockBroadcaster(), {
+      mapThemeId: 'royal_india',
+      speedDieEnabled: true,
+    });
+    activeRooms.push(room);
+    const j1 = room.joinPlayer('s1', 'Priya', 'top_hat');
+    const j2 = room.joinPlayer('s2', 'Rohan', 'roadster');
+    assert.ok(j1.ok && j2.ok);
+    assert.equal(room.state.settings.mapThemeId, 'royal_india');
+    assert.equal(room.state.settings.speedDieEnabled, true);
+    assert.equal(room.startGame(j1.payload.playerId).ok, true);
+
+    const activeId = room.state.activePlayerId!;
+    // Simulate Speed Die BUS choice phase
+    room.state.phase = 'AWAITING_BUS_CHOICE';
+    room.state.pendingBusOptions = { d1: 2, d2: 5, sum: 7 };
+    assert.equal(room.chooseBusMove(activeId, 4).ok, false); // invalid step
+    assert.equal(room.chooseBusMove(activeId, 5).ok, true);
+    assert.equal(room.state.players.find((p) => p.id === activeId)?.position, 5);
+
+    // Simulate Speed Die Triples Teleport phase passing GO -> emits GO FX
+    room.state.phase = 'AWAITING_SPEED_TELEPORT';
+    assert.equal(room.chooseSpeedTeleport(activeId, 3).ok, true);
+    assert.equal(room.state.players.find((p) => p.id === activeId)?.position, 3);
+    assert.ok(room.state.fxEvents.some((e) => e.kind === 'CASH_TRANSFER' && e.label === 'GO!'));
+  });
+
+  it('supports Counter-Offer trading with revisions and Live Spectator auto-promotion on rematch', () => {
+    let promotedCount = 0;
+    const room = new GameRoom('SOCIAL', {
+      ...createMockBroadcaster(),
+      onSpectatorPromoted: () => {
+        promotedCount += 1;
+      },
+    });
+    activeRooms.push(room);
+    const j1 = room.joinPlayer('s1', 'Alice', 'top_hat');
+    const j2 = room.joinPlayer('s2', 'Bob', 'roadster');
+    assert.ok(j1.ok && j2.ok);
+    assert.equal(room.startGame(j1.payload.playerId).ok, true);
+
+    const p1 = j1.payload.playerId;
+    const p2 = j2.payload.playerId;
+    room.state.properties[1].ownerId = p1;
+    room.state.properties[6].ownerId = p2;
+
+    // Propose -> Counter-Offer (v2) -> Accept -> updates tradesCompleted stats!
+    assert.equal(
+      room.proposeTrade(p1, {
+        toPlayerId: p2,
+        offerCash: 50,
+        requestCash: 0,
+        offerTileIds: [1],
+        requestTileIds: [6],
+        offerJailCards: 0,
+        requestJailCards: 0,
+      }).ok,
+      true
+    );
+    const origId = room.state.pendingTrades[0].id;
+    assert.equal(
+      room.counterTrade(p2, origId, {
+        offerCash: 0,
+        requestCash: 100,
+        offerTileIds: [6],
+        requestTileIds: [1],
+        offerJailCards: 0,
+        requestJailCards: 0,
+        note: 'Need 100 cash too!',
+      }).ok,
+      true
+    );
+    const counter = room.state.pendingTrades.find((t) => t.status === 'PENDING')!;
+    assert.equal(counter.revision, 2);
+    assert.equal(counter.fromPlayerId, p2);
+    assert.equal(room.acceptTrade(p1, counter.id).ok, true);
+    assert.equal(room.state.matchStats[p1].tradesCompleted, 1);
+    assert.equal(room.state.matchStats[p2].tradesCompleted, 1);
+
+    // Join mid-match as Spectator -> Rematch promotes spectator to seated player!
+    const spec = room.joinSpectator('s3', 'Charlie');
+    assert.equal(spec.ok, true);
+    assert.equal(room.state.spectators.length, 1);
+    room.state.phase = 'GAME_OVER';
+    assert.equal(room.rematch(p1).ok, true);
+    assert.equal(room.state.players.length, 3);
+    assert.equal(promotedCount, 1);
+  });
+
+  it('enforces Level 6 Skyscrapers, City News market multipliers, and private Secret Missions', () => {
+    const privatePushes: string[] = [];
+    const room = new GameRoom(
+      'TWISTS',
+      {
+        ...createMockBroadcaster(),
+        emitPrivateMission: (sockId, mission) => {
+          if (mission) privatePushes.push(`${sockId}:${mission.kind}:${mission.completed}`);
+        },
+      },
+      {
+        skyscrapersEnabled: true,
+        dynamicEconomy: true,
+        secretMissions: true,
+      }
+    );
+    activeRooms.push(room);
+    const j1 = room.joinPlayer('s1', 'Alice', 'golden_crown');
+    const j2 = room.joinPlayer('s2', 'Bob', 'cyber_drone');
+    assert.ok(j1.ok && j2.ok);
+    assert.equal(room.startGame(j1.payload.playerId).ok, true);
+
+    const p1 = j1.payload.playerId;
+    const s = room.state;
+    // Secret missions exist privately per player and are NOT in broadcast state
+    assert.ok(room.getPrivateMissionForPlayer(p1));
+    assert.equal('secretMissions' in s, false);
+    assert.ok(privatePushes.length >= 2);
+
+    // Give Alice monopoly + Hotels on Brown set (tiles 1 & 3), upgrade to Level 6 Skyscraper
+    s.players.find((p) => p.id === p1)!.cash = 3000;
+    s.properties[1].ownerId = p1;
+    s.properties[3].ownerId = p1;
+    s.properties[1].houses = 5;
+    s.properties[3].houses = 5;
+
+    const sky = applyBuildStructure(s, p1, 3);
+    assert.equal(sky.ok, true);
+    assert.equal(sky.isSkyscraper, true);
+    assert.equal(s.properties[3].houses, 6);
+    assert.equal(s.skyscrapersRemaining, 3);
+    // Skyscraper rent = 1.5 * Hotel rent (450 * 1.5 = 675)
+    assert.equal(calculateRent(s, 3, 7), 675);
+
+    // City News Real Estate Boom (+25% rent -> 675 * 1.25 = 844) & Transit Strike ($0 rail rent)
+    s.activeMarketEvent = {
+      id: 'mkt_test',
+      title: 'Real Estate Boom',
+      description: '+25% rent',
+      emoji: '📈',
+      turnsRemaining: 3,
+      rentMultiplier: 1.25,
+      railroadRentMultiplier: 0,
+    };
+    assert.equal(calculateRent(s, 3, 7), Math.round(675 * 1.25));
+    s.properties[5].ownerId = p1;
+    assert.equal(calculateRent(s, 5, 7), 0);
+
+    // Sell Skyscraper -> reverts cleanly to Hotel (houses=5) and restores supply
+    const sold = applySellStructure(s, p1, 3);
+    assert.equal(sold.ok, true);
+    assert.equal(sold.wasSkyscraper, true);
+    assert.equal(s.properties[3].houses, 5);
+    assert.equal(s.skyscrapersRemaining, 4);
+  });
 });

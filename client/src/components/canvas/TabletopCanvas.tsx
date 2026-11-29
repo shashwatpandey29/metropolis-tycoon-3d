@@ -15,12 +15,15 @@ import {
   useState,
 } from 'react';
 import * as THREE from 'three';
+import { getClientTheme } from '../../network/mapThemes';
 import { useGameStore } from '../../network/useGameStore';
 import { Board3D } from './Board3D';
 import { BuildingManager } from './BuildingManager';
 import { CameraRig } from './CameraRig';
+import { CardShowcase3D } from './CardShowcase3D';
 import { PhysicsDice } from './PhysicsDice';
 import { PlayerTokensGroup } from './PlayerToken';
+import { TabletopEffects } from './TabletopEffects';
 import {
   configureTextureCapabilities,
   detectMobileDevice,
@@ -142,6 +145,8 @@ export default function TabletopCanvas() {
   const [sceneReady, setSceneReady] = useState<boolean>(false);
   const [contextLost, setContextLost] = useState<boolean>(false);
   const [canvasKey, setCanvasKey] = useState<number>(0);
+  const mapThemeId = useGameStore((s) => s.gameState?.settings.mapThemeId ?? 'metropolis');
+  const canvasBg = getClientTheme(mapThemeId).palette.canvasBg;
 
   useEffect(() => {
     const update = () => setIsMobile(detectMobileDevice());
@@ -206,7 +211,7 @@ export default function TabletopCanvas() {
           setSceneReady(true);
         }}
       >
-        <color attach="background" args={['#0b1411']} />
+        <color attach="background" args={[canvasBg]} />
 
         {/* Luxury Tabletop Lighting Rig:
             - Desktop: Warm directional shadow light + cool rim + procedural PMREM studio Environment
@@ -275,12 +280,14 @@ export default function TabletopCanvas() {
           </Environment>
         )}
 
-        {/* 3D Board, Buildings, Die-Cast Player Tokens, and Rapier Physics Dice */}
+        {/* 3D Board, Buildings, Die-Cast Player Tokens, VFX, Card Showcase, and Rapier Physics Dice */}
         {sceneReady && (
           <>
             <Board3D />
             <BuildingManager />
             <PlayerTokensGroup />
+            <TabletopEffects />
+            <CardShowcase3D />
 
             <PhysicsErrorBoundary fallback={<SimpleFallbackDice />}>
               <Suspense fallback={null}>

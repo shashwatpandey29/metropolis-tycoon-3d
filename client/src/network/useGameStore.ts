@@ -15,12 +15,16 @@ import type {
   CameraMode,
   EmoteEvent,
   GameState,
+  PlayerProfile,
   PublicRoomSummary,
   RoomJoinedPayload,
   RoomPreview,
   RoomSettings,
+  SecretMission,
   TokenType,
+  VoicePeer,
 } from './types';
+import { voiceClient } from './voiceClient';
 
 export interface ToastNotice {
   id: string;
@@ -33,6 +37,7 @@ interface GameStoreState {
   connectionStatus: 'disconnected' | 'connecting' | 'connected';
   roomCode: string | null;
   playerId: string | null;
+  spectatorId: string | null;
   sessionToken: string | null;
   savedSession: StoredSession | null;
   gameState: GameState | null;
@@ -40,6 +45,12 @@ interface GameStoreState {
   roomPreview: RoomPreview | null;
   roomPreviewError: string | null;
   serverClockOffsetMs: number;
+  voicePeers: VoicePeer[];
+  tradePreviewTiles: { offered: number[]; requested: number[] };
+  mySecretMission: SecretMission | null;
+  myProfile: PlayerProfile | null;
+  leaderboard: PlayerProfile[];
+  analyticsModalOpen: boolean;
 
   // UI & 3D Viewport state
   selectedTileId: number | null;
@@ -50,6 +61,7 @@ interface GameStoreState {
   cameraMode: CameraMode;
   soundMuted: boolean;
   diceSettledRollId: string | null;
+  cameraShakeSignal: { id: number; intensity: number };
   activeEmotes: Record<string, EmoteEvent>;
   toasts: ToastNotice[];
   busyAction: boolean;
@@ -59,10 +71,15 @@ interface GameStoreState {
   setSelectedTileId: (tileId: number | null) => void;
   setHoveredPlayerId: (playerId: string | null) => void;
   setTradeModalOpen: (open: boolean) => void;
+  setTradePreviewTiles: (offered: number[], requested: number[]) => void;
+  setAnalyticsModalOpen: (open: boolean) => void;
   setChatOpen: (open: boolean) => void;
+  refreshProfile: (displayName?: string) => void;
+  refreshLeaderboard: () => void;
   setCameraMode: (mode: CameraMode) => void;
   toggleSoundMuted: () => void;
   markDiceSettled: (rollId: string) => void;
+  triggerCameraShake: (intensity: number) => void;
   dismissToast: (id: string) => void;
   pushToast: (text: string, tone?: ToastNotice['tone']) => void;
 
@@ -81,6 +98,8 @@ interface GameStoreState {
     token?: TokenType,
     color?: string
   ) => Promise<ActionResponse>;
+  joinSpectator: (roomCode: string, name?: string) => Promise<ActionResponse>;
+  setSpectatorQueue: (wantsNextMatch: boolean) => Promise<ActionResponse>;
   reconnectSavedSession: (override?: StoredSession) => Promise<ActionResponse>;
   leaveRoom: () => Promise<void>;
   refreshPublicRooms: () => void;
@@ -93,6 +112,8 @@ interface GameStoreState {
 
   // Gameplay Actions
   rollDice: () => Promise<ActionResponse>;
+  chooseBusMove: (steps: number) => Promise<ActionResponse>;
+  chooseSpeedTeleport: (tileId: number) => Promise<ActionResponse>;
   buyProperty: () => Promise<ActionResponse>;
   declineProperty: () => Promise<ActionResponse>;
   placeBid: (amount: number) => Promise<ActionResponse>;
@@ -109,6 +130,17 @@ interface GameStoreState {
     requestTileIds: number[];
     offerJailCards: number;
     requestJailCards: number;
+    note?: string;
+  }) => Promise<ActionResponse>;
+  counterTrade: (payload: {
+    originalTradeId: string;
+    offerCash: number;
+    requestCash: number;
+    offerTileIds: number[];
+    requestTileIds: number[];
+    offerJailCards: number;
+    requestJailCards: number;
+    note?: string;
   }) => Promise<ActionResponse>;
   acceptTrade: (tradeId: string) => Promise<ActionResponse>;
   declineTrade: (tradeId: string) => Promise<ActionResponse>;
@@ -149,14 +181,23 @@ function triggerTransitionAudio(prev: GameState | null, next: GameState, myId: s
     tabletopAudio.playCardFlip();
   }
 
+  if (
+    next.activeMarketEvent &&
+    next.activeMarketEvent.id !== prev.activeMarketEvent?.id
+  ) {
+    tabletopAudio.playNewsChime();
+  }
+
   const newlyJailed = next.players.some((np) => {
     const op = prev.players.find((p) => p.id === np.id);
     return np.inJail && op && !op.inJail;
   });
   if (newlyJailed) {
     tabletopAudio.playJailClank();
+    tabletopAudio.playJailSiren();
   }
 
+  let builtSkyscraper = false;
   let builtHotel = false;
   let builtHouse = false;
   for (const key of Object.keys(next.properties)) {
@@ -164,14 +205,37 @@ function triggerTransitionAudio(prev: GameState | null, next: GameState, myId: s
     const prevH = prev.properties[id]?.houses ?? 0;
     const nextH = next.properties[id]?.houses ?? 0;
     if (nextH > prevH) {
-      if (nextH === 5) builtHotel = true;
+      if (nextH >= 6) builtSkyscraper = true;
+      else if (nextH === 5) builtHotel = true;
       else builtHouse = true;
     }
   }
-  if (builtHotel) tabletopAudio.playBuildThud(true);
+  if (builtSkyscraper) tabletopAudio.playSkyscraperBoom();
+  else if (builtHotel) tabletopAudio.playBuildThud(true);
   else if (builtHouse) tabletopAudio.playBuildThud(false);
 
-  if (myId && !builtHouse && !builtHotel) {
+  // Inspect newly added server FX events for celebratory audio & camera punch
+  const prevFxIds = new Set((prev.fxEvents ?? []).map((e) => e.id));
+  const newFx = (next.fxEvents ?? []).filter((e) => !prevFxIds.has(e.id));
+  let shakeIntensity = 0;
+  for (const fx of newFx) {
+    if (fx.kind === 'JACKPOT_BURST') {
+      tabletopAudio.playConfettiFanfare();
+      shakeIntensity = Math.max(shakeIntensity, 0.22);
+    } else if (fx.kind === 'CASH_TRANSFER' && fx.amount >= 150) {
+      tabletopAudio.playCoinShower();
+      if (fx.amount >= 400) shakeIntensity = Math.max(shakeIntensity, 0.25);
+    } else if (fx.kind === 'JAIL_SLAM') {
+      shakeIntensity = Math.max(shakeIntensity, 0.28);
+    } else if (fx.kind === 'STRUCTURE_SLAM' && fx.level >= 5) {
+      shakeIntensity = Math.max(shakeIntensity, fx.level >= 6 ? 0.34 : 0.22);
+    }
+  }
+  if (shakeIntensity > 0) {
+    useGameStore.getState().triggerCameraShake(shakeIntensity);
+  }
+
+  if (myId && !builtHouse && !builtHotel && !builtSkyscraper) {
     const prevMe = prev.players.find((p) => p.id === myId);
     const nextMe = next.players.find((p) => p.id === myId);
     if (prevMe && nextMe && prevMe.cash !== nextMe.cash) {
@@ -184,11 +248,23 @@ function triggerTransitionAudio(prev: GameState | null, next: GameState, myId: s
   }
 }
 
+function getOrCreateProfileId(): string {
+  if (typeof window === 'undefined') return 'prof_ssr';
+  const key = 'metropolis_profile_id_v2';
+  let id = window.localStorage.getItem(key);
+  if (!id) {
+    id = `prof_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem(key, id);
+  }
+  return id;
+}
+
 export const useGameStore = create<GameStoreState>((set, get) => ({
   initialized: false,
   connectionStatus: 'connecting',
   roomCode: null,
   playerId: null,
+  spectatorId: null,
   sessionToken: null,
   savedSession: null,
   gameState: null,
@@ -196,6 +272,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   roomPreview: null,
   roomPreviewError: null,
   serverClockOffsetMs: 0,
+  voicePeers: [],
+  tradePreviewTiles: { offered: [], requested: [] },
+  mySecretMission: null,
+  myProfile: null,
+  leaderboard: [],
+  analyticsModalOpen: false,
 
   selectedTileId: null,
   hoveredPlayerId: null,
@@ -205,9 +287,15 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   cameraMode: 'overview',
   soundMuted: false,
   diceSettledRollId: null,
+  cameraShakeSignal: { id: 0, intensity: 0 },
   activeEmotes: {},
   toasts: [],
   busyAction: false,
+
+  triggerCameraShake: (intensity) =>
+    set((s) => ({ cameraShakeSignal: { id: s.cameraShakeSignal.id + 1, intensity } })),
+  setTradePreviewTiles: (offered, requested) =>
+    set({ tradePreviewTiles: { offered, requested } }),
 
   initSocket: () => {
     if (get().initialized) return;
@@ -218,6 +306,8 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     socket.on('connect', () => {
       set({ connectionStatus: 'connected' });
       socket.emit('LIST_PUBLIC_ROOMS');
+      socket.emit('GET_PROFILE', { profileId: getOrCreateProfileId() });
+      socket.emit('GET_LEADERBOARD');
 
       const currentRoom = get().roomCode;
       const currentToken = get().sessionToken;
@@ -273,6 +363,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       set({
         roomCode: payload.roomCode,
         playerId: payload.playerId,
+        spectatorId: null,
         sessionToken: payload.sessionToken,
         savedSession: session,
         gameState: payload.state,
@@ -281,6 +372,46 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         serverClockOffsetMs: payload.state.serverTime - Date.now(),
         diceSettledRollId: payload.state.lastRoll?.rollId ?? null,
       });
+    });
+
+    socket.on(
+      'SPECTATOR_JOINED',
+      (payload: { roomCode: string; spectatorId: string; state: GameState }) => {
+        if (typeof window !== 'undefined') {
+          const url = new URL(window.location.href);
+          url.searchParams.set('room', payload.roomCode);
+          window.history.replaceState({}, '', url.toString());
+        }
+        set({
+          roomCode: payload.roomCode,
+          playerId: null,
+          spectatorId: payload.spectatorId,
+          sessionToken: null,
+          gameState: payload.state,
+          roomPreview: null,
+          roomPreviewError: null,
+          serverClockOffsetMs: payload.state.serverTime - Date.now(),
+          diceSettledRollId: payload.state.lastRoll?.rollId ?? null,
+        });
+      }
+    );
+
+    socket.on('VOICE_PEERS_UPDATE', (peers: VoicePeer[]) => {
+      set({ voicePeers: Array.isArray(peers) ? peers : [] });
+    });
+
+    socket.on('PRIVATE_MISSION_UPDATE', (mission: SecretMission | null) => {
+      set({ mySecretMission: mission ?? null });
+    });
+
+    socket.on('PROFILE_UPDATED', (profile: PlayerProfile) => {
+      if (profile && profile.profileId === getOrCreateProfileId()) {
+        set({ myProfile: profile });
+      }
+    });
+
+    socket.on('LEADERBOARD_LIST', (list: PlayerProfile[]) => {
+      set({ leaderboard: Array.isArray(list) ? list : [] });
     });
 
     socket.on('KICKED_FROM_ROOM', (payload: { message?: string }) => {
@@ -351,6 +482,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   setSelectedTileId: (tileId) => set({ selectedTileId: tileId }),
   setHoveredPlayerId: (playerId) => set({ hoveredPlayerId: playerId }),
   setTradeModalOpen: (open) => set({ tradeModalOpen: open }),
+  setAnalyticsModalOpen: (open) => set({ analyticsModalOpen: open }),
+  refreshProfile: (displayName) => {
+    getSocket().emit('GET_PROFILE', { profileId: getOrCreateProfileId(), displayName });
+  },
+  refreshLeaderboard: () => {
+    getSocket().emit('GET_LEADERBOARD');
+  },
   setChatOpen: (open) =>
     set((s) => ({
       chatOpen: open,
@@ -395,7 +533,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   createRoom: async (playerName, token, color, settings) => {
     tabletopAudio.unlock();
     set({ busyAction: true });
-    const res = await emitWithAck('CREATE_ROOM', { playerName, token, color, settings });
+    const res = await emitWithAck('CREATE_ROOM', {
+      playerName,
+      token,
+      color,
+      settings,
+      profileId: getOrCreateProfileId(),
+    });
     set({ busyAction: false });
     return res;
   },
@@ -403,7 +547,13 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   joinRoom: async (roomCode, playerName, token, color) => {
     tabletopAudio.unlock();
     set({ busyAction: true });
-    const res = await emitWithAck('JOIN_ROOM', { roomCode, playerName, token, color });
+    const res = await emitWithAck('JOIN_ROOM', {
+      roomCode,
+      playerName,
+      token,
+      color,
+      profileId: getOrCreateProfileId(),
+    });
     set({ busyAction: false });
     return res;
   },
@@ -423,6 +573,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   },
 
   leaveRoom: async () => {
+    voiceClient.leave();
     await emitWithAck('LEAVE_ROOM');
     clearStoredSession();
     if (typeof window !== 'undefined') {
@@ -433,15 +584,33 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     set({
       roomCode: null,
       playerId: null,
+      spectatorId: null,
       sessionToken: null,
       savedSession: null,
       gameState: null,
+      voicePeers: [],
+      tradePreviewTiles: { offered: [], requested: [] },
+      mySecretMission: null,
+      analyticsModalOpen: false,
       selectedTileId: null,
       hoveredPlayerId: null,
       tradeModalOpen: false,
       chatOpen: false,
     });
   },
+
+  joinSpectator: async (roomCode, name) => {
+    tabletopAudio.unlock();
+    set({ busyAction: true });
+    const res = await emitWithAck('JOIN_SPECTATOR', {
+      roomCode: roomCode.trim().toUpperCase(),
+      name: name?.trim() || 'Spectator',
+    });
+    set({ busyAction: false });
+    return res;
+  },
+
+  setSpectatorQueue: (wantsNextMatch) => emitWithAck('SET_SPECTATOR_QUEUE', { wantsNextMatch }),
 
   refreshPublicRooms: () => {
     getSocket().emit('LIST_PUBLIC_ROOMS');
@@ -460,6 +629,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   rollDice: () => {
     tabletopAudio.unlock();
     return emitWithAck('ROLL_DICE');
+  },
+  chooseBusMove: (steps) => {
+    tabletopAudio.unlock();
+    return emitWithAck('CHOOSE_BUS_MOVE', { steps });
+  },
+  chooseSpeedTeleport: (tileId) => {
+    tabletopAudio.unlock();
+    return emitWithAck('CHOOSE_SPEED_TELEPORT', { tileId });
   },
   buyProperty: () => {
     tabletopAudio.unlock();
@@ -482,6 +659,7 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   mortgageProperty: (tileId) => emitWithAck('MORTGAGE_PROPERTY', { tileId }),
   unmortgageProperty: (tileId) => emitWithAck('UNMORTGAGE_PROPERTY', { tileId }),
   proposeTrade: (payload) => emitWithAck('PROPOSE_TRADE', payload),
+  counterTrade: (payload) => emitWithAck('COUNTER_TRADE', payload),
   acceptTrade: (tradeId) => emitWithAck('ACCEPT_TRADE', { tradeId }),
   declineTrade: (tradeId) => emitWithAck('DECLINE_TRADE', { tradeId }),
   cancelTrade: (tradeId) => emitWithAck('CANCEL_TRADE', { tradeId }),

@@ -2,7 +2,8 @@
 
 import { Flame, Gavel, Hand } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { COLOR_GROUP_HEX, getTile } from '../../network/types';
+import { getThemedTile } from '../../network/mapThemes';
+import { COLOR_GROUP_HEX } from '../../network/types';
 import { useGameStore } from '../../network/useGameStore';
 
 export function AuctionOverlay() {
@@ -48,7 +49,9 @@ export function AuctionOverlay() {
     return () => window.clearInterval(id);
   }, [auction]);
 
-  const tile = auction ? getTile(auction.tileId) : null;
+  const tile = auction
+    ? getThemedTile(auction.tileId, gameState?.settings.mapThemeId)
+    : null;
   const me = gameState?.players.find((p) => p.id === playerId);
   const highestBidder = auction?.highestBidderId
     ? gameState?.players.find((p) => p.id === auction.highestBidderId)
