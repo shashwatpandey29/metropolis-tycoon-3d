@@ -1,0 +1,24 @@
+{
+  "name": "metropolis-tycoon-3d",
+  "version": "1.0.0",
+  "private": true,
+  "description": "METROPOLIS TYCOON 3D — Real-time humans-only multiplayer 3D Monopoly monorepo",
+  "workspaces": [
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "dev": "concurrently -n SERVER,CLIENT -c yellow,cyan \"npm --workspace=server run dev\" \"npm --workspace=client run dev\"",
+    "dev:server": "npm --workspace=server run dev",
+    "dev:client": "npm --workspace=client run dev",
+    "build": "npm --workspace=server run build && npm --workspace=client run build",
+    "typecheck": "npm --workspace=server run typecheck && npm --workspace=client run typecheck",
+    "test": "npm --workspace=server run test",
+    "start:server": "npm --workspace=server run start",
+    "start:client": "npm --workspace=client run start",
+    "start:global": "node gateway.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}

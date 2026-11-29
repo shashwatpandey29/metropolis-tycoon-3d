@@ -1,0 +1,12 @@
+node_modules/
+.next/
+dist/
+dist-test/
+out/
+.env
+.env.local
+.env.*.local
+server/data/
+*.log
+.DS_Store
+Thumbs.db

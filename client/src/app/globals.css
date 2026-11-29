@@ -1,0 +1,38 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --mt-bg: #091210;
+  --mt-mahogany: #2a140c;
+  --mt-brass: #d4aa52;
+  --mt-emerald: #14332a;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--mt-bg);
+  color: #fef3c7;
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Native <dialog> modal scroll containment & backdrop styling (per modern web guidance) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  background-color: rgba(4, 10, 8, 0.72);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Subtle brass scrollbars for modals and chat feed */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(212, 170, 82, 0.35) transparent;
+}

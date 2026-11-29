@@ -1,0 +1,393 @@
+'use client';
+
+import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo, useRef } from 'react';
+import * as THREE from 'three';
+import { tabletopAudio } from '../../audio/tabletopAudio';
+import type { PlayerState, TokenType } from '../../network/types';
+import { useGameStore } from '../../network/useGameStore';
+import { getTokenSlotPosition, tokenWorldPositions } from './boardGeometry';
+import { getBoardTextureBundle } from './proceduralTextures';
+
+const TOKEN_FINISH: Record<
+  TokenType,
+  { color: string; metalness: number; roughness: number }
+> = {
+  top_hat: { color: '#dfb457', metalness: 0.94, roughness: 0.18 },
+  roadster: { color: '#dce3ec', metalness: 0.95, roughness: 0.19 },
+  battleship: { color: '#536070', metalness: 0.88, roughness: 0.28 },
+  scottie_dog: { color: '#a5aeb8', metalness: 0.89, roughness: 0.24 },
+  thimble: { color: '#dfd3bc', metalness: 0.93, roughness: 0.21 },
+  wheelbarrow: { color: '#be8352', metalness: 0.91, roughness: 0.23 },
+};
+
+function DieCastSculpture({ token }: { token: TokenType }) {
+  const { brushedMetal } = useMemo(() => getBoardTextureBundle(), []);
+  const finish = TOKEN_FINISH[token];
+  const matProps = {
+    color: finish.color,
+    metalness: finish.metalness,
+    roughness: finish.roughness,
+    roughnessMap: brushedMetal.roughnessMap,
+    normalMap: brushedMetal.normalMap,
+    normalScale: new THREE.Vector2(0.25, 0.25),
+  };
+
+  switch (token) {
+    case 'top_hat':
+      return (
+        <group position={[0, 0.05, 0]}>
+          <mesh position={[0, 0.03, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.22, 0.24, 0.036, 24]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.18, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.155, 0.13, 0.28, 24]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.072, 0]} castShadow>
+            <cylinderGeometry args={[0.141, 0.137, 0.045, 24]} />
+            <meshStandardMaterial color="#1f242c" metalness={0.75} roughness={0.35} />
+          </mesh>
+        </group>
+      );
+
+    case 'roadster':
+      return (
+        <group position={[0, 0.06, 0]}>
+          <mesh position={[0, 0.08, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.21, 0.09, 0.42]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.11, 0.11]} castShadow>
+            <boxGeometry args={[0.15, 0.075, 0.18]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.145, -0.06]} castShadow>
+            <boxGeometry args={[0.16, 0.09, 0.15]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          {[
+            [-0.115, 0.055, 0.13],
+            [0.115, 0.055, 0.13],
+            [-0.115, 0.055, -0.13],
+            [0.115, 0.055, -0.13],
+          ].map(([wx, wy, wz], idx) => (
+            <mesh key={idx} position={[wx, wy, wz]} rotation={[0, 0, Math.PI / 2]} castShadow>
+              <cylinderGeometry args={[0.055, 0.055, 0.036, 16]} />
+              <meshStandardMaterial color="#272c35" metalness={0.8} roughness={0.3} />
+            </mesh>
+          ))}
+        </group>
+      );
+
+    case 'battleship':
+      return (
+        <group position={[0, 0.05, 0]}>
+          <mesh position={[0, 0.065, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.17, 0.1, 0.44]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.065, 0.25]} rotation={[0, Math.PI / 4, 0]} castShadow>
+            <boxGeometry args={[0.115, 0.1, 0.115]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.16, -0.02]} castShadow>
+            <boxGeometry args={[0.11, 0.11, 0.16]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.24, -0.04]} castShadow>
+            <cylinderGeometry args={[0.028, 0.035, 0.11, 12]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.13, 0.13]} castShadow>
+            <cylinderGeometry args={[0.042, 0.048, 0.045, 12]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.135, 0.19]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <cylinderGeometry args={[0.011, 0.011, 0.1, 8]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+        </group>
+      );
+
+    case 'scottie_dog':
+      return (
+        <group position={[0, 0.05, 0]}>
+          <mesh position={[0, 0.14, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.13, 0.13, 0.25]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.23, 0.1]} castShadow>
+            <boxGeometry args={[0.11, 0.11, 0.13]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.22, 0.18]} castShadow>
+            <boxGeometry args={[0.085, 0.075, 0.09]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          {[-0.038, 0.038].map((ex, i) => (
+            <mesh key={i} position={[ex, 0.31, 0.085]} castShadow>
+              <coneGeometry args={[0.026, 0.07, 4]} />
+              <meshStandardMaterial {...matProps} />
+            </mesh>
+          ))}
+          <mesh position={[0, 0.24, -0.11]} rotation={[-0.2, 0, 0]} castShadow>
+            <boxGeometry args={[0.038, 0.11, 0.038]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          {[
+            [-0.042, 0.05, 0.08],
+            [0.042, 0.05, 0.08],
+            [-0.042, 0.05, -0.08],
+            [0.042, 0.05, -0.08],
+          ].map(([lx, ly, lz], i) => (
+            <mesh key={i} position={[lx, ly, lz]} castShadow>
+              <boxGeometry args={[0.04, 0.1, 0.045]} />
+              <meshStandardMaterial {...matProps} />
+            </mesh>
+          ))}
+        </group>
+      );
+
+    case 'thimble':
+      return (
+        <group position={[0, 0.05, 0]}>
+          <mesh position={[0, 0.03, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <torusGeometry args={[0.145, 0.024, 12, 24]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.165, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.105, 0.145, 0.25, 24]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.29, 0]} castShadow>
+            <sphereGeometry args={[0.105, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.12, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.132, 0.012, 10, 24]} />
+            <meshStandardMaterial color="#c89e47" metalness={0.95} roughness={0.18} />
+          </mesh>
+        </group>
+      );
+
+    case 'wheelbarrow':
+      return (
+        <group position={[0, 0.06, 0]}>
+          <mesh position={[0, 0.155, 0.02]} rotation={[0.18, 0, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.2, 0.11, 0.24]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh position={[0, 0.075, 0.19]} rotation={[0, 0, Math.PI / 2]} castShadow>
+            <cylinderGeometry args={[0.072, 0.072, 0.032, 18]} />
+            <meshStandardMaterial color="#3b2f26" metalness={0.85} roughness={0.28} />
+          </mesh>
+          {[-0.075, 0.075].map((hx, i) => (
+            <mesh key={i} position={[hx, 0.13, -0.15]} rotation={[0.22, 0, 0]} castShadow>
+              <cylinderGeometry args={[0.014, 0.014, 0.24, 10]} />
+              <meshStandardMaterial {...matProps} />
+            </mesh>
+          ))}
+          {[-0.065, 0.065].map((lx, i) => (
+            <mesh key={i} position={[lx, 0.055, -0.07]} castShadow>
+              <boxGeometry args={[0.02, 0.11, 0.02]} />
+              <meshStandardMaterial {...matProps} />
+            </mesh>
+          ))}
+        </group>
+      );
+  }
+}
+
+interface SingleTokenProps {
+  player: PlayerState;
+  slotIndex: number;
+  totalOnTile: number;
+  isActive: boolean;
+}
+
+export function PlayerToken({ player, slotIndex, totalOnTile, isActive }: SingleTokenProps) {
+  const groupRef = useRef<THREE.Group>(null);
+  const lastRoll = useGameStore((s) => s.gameState?.lastRoll);
+  const diceSettledRollId = useGameStore((s) => s.diceSettledRollId);
+
+  const [targetX, targetZ] = getTokenSlotPosition(
+    player.position,
+    slotIndex,
+    totalOnTile,
+    player.inJail
+  );
+
+  const animRef = useRef({
+    initialized: false,
+    displayedTile: player.position,
+    handledRollId: lastRoll?.rollId ?? '',
+    queue: [] as number[],
+    hopActive: false,
+    hopFrom: new THREE.Vector3(targetX, 0, targetZ),
+    hopTo: new THREE.Vector3(targetX, 0, targetZ),
+    hopProgress: 0,
+    hopDuration: 0.145,
+    hopHeight: 0.42,
+    stepCount: 0,
+    currentPos: new THREE.Vector3(targetX, 0, targetZ),
+  });
+
+  useEffect(() => {
+    const a = animRef.current;
+    if (!a.initialized) {
+      a.initialized = true;
+      a.displayedTile = player.position;
+      a.currentPos.set(targetX, 0, targetZ);
+      tokenWorldPositions.set(player.id, a.currentPos.clone());
+      return;
+    }
+
+    if (
+      lastRoll &&
+      lastRoll.playerId === player.id &&
+      lastRoll.rollId !== a.handledRollId
+    ) {
+      if (diceSettledRollId !== lastRoll.rollId) {
+        return;
+      }
+      a.handledRollId = lastRoll.rollId;
+      if (lastRoll.teleported) {
+        a.queue = [player.position];
+        a.hopHeight = 1.45;
+        a.hopDuration = 0.44;
+      } else if (lastRoll.path.length > 0 && lastRoll.fromPos !== lastRoll.toPos) {
+        const steps = [...lastRoll.path];
+        if (steps[steps.length - 1] !== player.position) {
+          steps.push(player.position);
+        }
+        a.queue = steps;
+        a.hopHeight = 0.42;
+        a.hopDuration = 0.14;
+      } else {
+        a.displayedTile = player.position;
+      }
+      return;
+    }
+
+    if (player.position !== a.displayedTile && a.queue.length === 0) {
+      a.queue = [player.position];
+      a.hopHeight = 1.3;
+      a.hopDuration = 0.4;
+    }
+  }, [player.id, player.position, lastRoll, diceSettledRollId, targetX, targetZ]);
+
+  useFrame((_, rawDelta) => {
+    const g = groupRef.current;
+    if (!g) return;
+    const delta = Math.min(rawDelta, 0.05);
+    const a = animRef.current;
+
+    if (!a.hopActive && a.queue.length > 0) {
+      const nextTile = a.queue.shift()!;
+      const isFinalStep = a.queue.length === 0;
+      const [nx, nz] = isFinalStep
+        ? [targetX, targetZ]
+        : getTokenSlotPosition(nextTile, 0, 1, false);
+
+      a.hopActive = true;
+      a.hopFrom.copy(a.currentPos);
+      a.hopTo.set(nx, 0, nz);
+      a.hopProgress = 0;
+      a.displayedTile = nextTile;
+    }
+
+    if (a.hopActive) {
+      a.hopProgress += delta / a.hopDuration;
+      const u = Math.min(1, a.hopProgress);
+      const ease = u * u * (3 - 2 * u);
+
+      const px = THREE.MathUtils.lerp(a.hopFrom.x, a.hopTo.x, ease);
+      const pz = THREE.MathUtils.lerp(a.hopFrom.z, a.hopTo.z, ease);
+      const py = Math.sin(u * Math.PI) * a.hopHeight;
+
+      a.currentPos.set(px, py, pz);
+      g.position.copy(a.currentPos);
+
+      const dx = a.hopTo.x - a.hopFrom.x;
+      const dz = a.hopTo.z - a.hopFrom.z;
+      if (dx * dx + dz * dz > 0.0004) {
+        g.rotation.y = Math.atan2(dx, dz);
+      }
+      g.rotation.x = Math.sin(u * Math.PI) * 0.22;
+
+      if (u >= 1) {
+        a.hopActive = false;
+        a.currentPos.set(a.hopTo.x, 0, a.hopTo.z);
+        g.position.copy(a.currentPos);
+        g.rotation.x = 0;
+        tabletopAudio.playTokenTap(a.stepCount++);
+      }
+    } else {
+      const damp = 1 - Math.exp(-10 * delta);
+      a.currentPos.x = THREE.MathUtils.lerp(a.currentPos.x, targetX, damp);
+      a.currentPos.z = THREE.MathUtils.lerp(a.currentPos.z, targetZ, damp);
+      a.currentPos.y = THREE.MathUtils.lerp(a.currentPos.y, 0, damp);
+      g.position.copy(a.currentPos);
+      g.rotation.x = THREE.MathUtils.lerp(g.rotation.x, 0, damp);
+    }
+
+    tokenWorldPositions.set(player.id, a.currentPos.clone());
+  });
+
+  return (
+    <group ref={groupRef} position={[targetX, 0, targetZ]} name={`token-${player.id}`}>
+      <mesh position={[0, 0.022, 0]} castShadow receiveShadow>
+        <cylinderGeometry args={[0.25, 0.27, 0.044, 24]} />
+        <meshStandardMaterial color="#181c22" metalness={0.65} roughness={0.35} />
+      </mesh>
+      <mesh position={[0, 0.046, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.235, 0.02, 10, 24]} />
+        <meshStandardMaterial
+          color={player.color}
+          emissive={player.color}
+          emissiveIntensity={isActive ? 0.85 : 0.25}
+          metalness={0.35}
+          roughness={0.28}
+        />
+      </mesh>
+      <DieCastSculpture token={player.token} />
+    </group>
+  );
+}
+
+export function PlayerTokensGroup() {
+  const players = useGameStore((s) => s.gameState?.players);
+  const activePlayerId = useGameStore((s) => s.gameState?.activePlayerId);
+
+  if (!players || players.length === 0) return null;
+
+  const activePlayers = players.filter((p) => !p.isBankrupt);
+  const groups = new Map<string, PlayerState[]>();
+  for (const p of activePlayers) {
+    const key = `${p.position}_${p.inJail ? 'J' : 'F'}`;
+    const list = groups.get(key) ?? [];
+    list.push(p);
+    groups.set(key, list);
+  }
+
+  return (
+    <group name="player-tokens-layer">
+      {activePlayers.map((p) => {
+        const key = `${p.position}_${p.inJail ? 'J' : 'F'}`;
+        const bucket = groups.get(key) ?? [p];
+        const slotIndex = bucket.findIndex((b) => b.id === p.id);
+        return (
+          <PlayerToken
+            key={p.id}
+            player={p}
+            slotIndex={slotIndex}
+            totalOnTile={bucket.length}
+            isActive={p.id === activePlayerId}
+          />
+        );
+      })}
+    </group>
+  );
+}

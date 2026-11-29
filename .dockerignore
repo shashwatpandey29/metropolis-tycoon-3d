@@ -1,0 +1,16 @@
+node_modules
+client/node_modules
+server/node_modules
+.next
+client/.next
+dist
+server/dist
+dist-test
+server/dist-test
+server/data
+.git
+.env
+.env.local
+client/.env.local
+server/.env
+*.log
