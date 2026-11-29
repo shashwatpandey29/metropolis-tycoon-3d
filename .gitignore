@@ -8,5 +8,6 @@ out/
 .env.*.local
 server/data/
 *.log
+*.tsbuildinfo
 .DS_Store
 Thumbs.db

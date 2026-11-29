@@ -22,13 +22,14 @@ function isBackendPath(url = '/') {
   );
 }
 
-// 1. Launch Authoritative Socket.io Server
+// 1. Launch Authoritative Socket.io Server (tuned for Render 512MB free tier)
 const serverProc = spawn(process.execPath, [path.join(__dirname, 'server', 'dist', 'index.js')], {
   cwd: path.join(__dirname, 'server'),
   env: {
     ...process.env,
     PORT: String(SERVER_PORT),
     CLIENT_URL: '*',
+    NODE_OPTIONS: process.env.SERVER_NODE_OPTIONS || '--max-old-space-size=160',
   },
   stdio: 'inherit',
 });
@@ -43,6 +44,7 @@ const clientProc = spawn(
     env: {
       ...process.env,
       PORT: String(CLIENT_PORT),
+      NODE_OPTIONS: process.env.CLIENT_NODE_OPTIONS || '--max-old-space-size=224',
     },
     stdio: 'inherit',
   }
