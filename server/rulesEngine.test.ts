@@ -377,4 +377,58 @@ describe('METROPOLIS TYCOON 3D — Humans-Only Richup.io Rules & GameRoom', () =
     assert.equal(s.properties[3].houses, 5);
     assert.equal(s.skyscrapersRemaining, 4);
   });
+
+  it('hydrates full live room state across serverless instances and resolves deadlines on demand', () => {
+    const roomA = new GameRoom(
+      'VCL001',
+      createMockBroadcaster(),
+      { secretMissions: true, auctionsEnabled: true },
+      undefined,
+      { disableTickLoop: true }
+    );
+    activeRooms.push(roomA);
+    const j1 = roomA.joinPlayer('sock_a1', 'Alice');
+    const j2 = roomA.joinPlayer('sock_a2', 'Bob');
+    assert.ok(j1.ok && j2.ok);
+    const spec = roomA.joinSpectator('sock_spec1', 'Watcher');
+    assert.ok(spec.ok);
+    assert.equal(roomA.startGame(j1.payload.playerId).ok, true);
+
+    const p1 = j1.payload.playerId;
+    const p2 = j2.payload.playerId;
+    const originalMission = roomA.getPrivateMissionForPlayer(p1);
+    assert.ok(originalMission);
+
+    // Open an auction on tile 6 with a bid from Bob, then serialize to simulate Redis storage
+    roomA.state.phase = 'AWAITING_BUY_DECISION';
+    roomA.state.activePlayerId = p1;
+    roomA.state.pendingBuyTileId = 6;
+    assert.equal(roomA.declineProperty(p1).ok, true);
+    assert.equal(roomA.placeBid(p2, 120).ok, true);
+
+    const serialized = JSON.parse(JSON.stringify(roomA.toPersistedRecord()));
+
+    // Hydrate on a brand-new serverless instance with preserveLiveConnections + disableTickLoop
+    const roomB = new GameRoom('VCL001', createMockBroadcaster(), undefined, serialized, {
+      preserveLiveConnections: true,
+      disableTickLoop: true,
+    });
+    activeRooms.push(roomB);
+
+    // Connections, socket mappings, spectators, and private secret missions survive intact
+    assert.equal(roomB.getPlayerIdBySocket('sock_a1'), p1);
+    assert.equal(roomB.getPlayerIdBySocket('sock_a2'), p2);
+    assert.equal(roomB.getSpectatorIdBySocket('sock_spec1'), spec.spectatorId);
+    assert.equal(roomB.state.players.every((p) => p.connected), true);
+    assert.equal(roomB.state.spectators.length, 1);
+    assert.equal(roomB.getPrivateMissionForPlayer(p1)?.kind, originalMission.kind);
+
+    // Force auction expiry and resolve via on-demand checkDeadlines() (zero setInterval!)
+    assert.ok(roomB.state.auction);
+    roomB.state.auction.endsAt = Date.now() - 100;
+    const changed = roomB.checkDeadlines();
+    assert.equal(changed, true);
+    assert.equal(roomB.state.auction, null);
+    assert.equal(roomB.state.properties[6].ownerId, p2);
+  });
 });

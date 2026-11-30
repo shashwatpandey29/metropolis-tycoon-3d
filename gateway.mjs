@@ -18,7 +18,7 @@ function isBackendPath(url = '/') {
     url.startsWith('/socket.io') ||
     url.startsWith('/health') ||
     url.startsWith('/rooms') ||
-    url.startsWith('/api/room')
+    url.startsWith('/api/')
   );
 }
 

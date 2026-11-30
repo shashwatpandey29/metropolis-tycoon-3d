@@ -4,9 +4,11 @@ import { create } from 'zustand';
 import { tabletopAudio } from '../audio/tabletopAudio';
 import {
   clearStoredSession,
+  disconnectSocket,
   emitWithAck,
   getSocket,
   loadStoredSession,
+  resolveApiBaseUrl,
   saveStoredSession,
   type StoredSession,
 } from './socketClient';
@@ -34,10 +36,11 @@ export interface ToastNotice {
 
 interface GameStoreState {
   initialized: boolean;
-  connectionStatus: 'disconnected' | 'connecting' | 'connected';
+  connectionStatus: 'disconnected' | 'connecting' | 'ready' | 'connected';
   roomCode: string | null;
   playerId: string | null;
   spectatorId: string | null;
+  spectatorName: string | null;
   sessionToken: string | null;
   savedSession: StoredSession | null;
   gameState: GameState | null;
@@ -259,12 +262,69 @@ function getOrCreateProfileId(): string {
   return id;
 }
 
+let disconnectGraceTimer: ReturnType<typeof setTimeout> | null = null;
+let deadlineSyncTimer: ReturnType<typeof setTimeout> | null = null;
+
+function clearDeadlineSync(): void {
+  if (deadlineSyncTimer) {
+    clearTimeout(deadlineSyncTimer);
+    deadlineSyncTimer = null;
+  }
+}
+
+function scheduleDeadlineSync(state: GameState | null, clockOffsetMs: number): void {
+  clearDeadlineSync();
+  if (!state || state.phase === 'LOBBY' || state.phase === 'GAME_OVER') return;
+
+  const candidates: number[] = [];
+  if (state.phase === 'AUCTION' && state.auction?.endsAt) {
+    candidates.push(state.auction.endsAt);
+  }
+  if (state.phase === 'AWAITING_BUY_DECISION' && state.buyDecisionEndsAt) {
+    candidates.push(state.buyDecisionEndsAt);
+  }
+  if (state.turnEndsAt) {
+    candidates.push(state.turnEndsAt);
+  }
+  if (candidates.length === 0) return;
+
+  const earliest = Math.min(...candidates);
+  const serverNow = Date.now() + clockOffsetMs;
+  // Stagger slightly per client so 6 friends don't all hit SYNC_TIMERS on the same millisecond
+  const jitter = Math.floor(Math.random() * 400);
+  const delayMs = Math.max(250, earliest - serverNow + 350 + jitter);
+  const expectedVersion = state.stateVersion;
+
+  deadlineSyncTimer = setTimeout(() => {
+    deadlineSyncTimer = null;
+    const store = useGameStore.getState();
+    if (!store.roomCode || store.gameState?.stateVersion !== expectedVersion) return;
+    const sock = getSocket();
+    if (sock.connected) {
+      sock.emit('SYNC_TIMERS');
+    }
+  }, delayMs);
+}
+
+async function fetchJson<T>(path: string): Promise<T | null> {
+  try {
+    const res = await fetch(`${resolveApiBaseUrl()}${path}`, {
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
 export const useGameStore = create<GameStoreState>((set, get) => ({
   initialized: false,
   connectionStatus: 'connecting',
   roomCode: null,
   playerId: null,
   spectatorId: null,
+  spectatorName: null,
   sessionToken: null,
   savedSession: null,
   gameState: null,
@@ -299,44 +359,61 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
 
   initSocket: () => {
     if (get().initialized) return;
-    set({ initialized: true, savedSession: loadStoredSession() });
+    const stored = loadStoredSession();
+    set({ initialized: true, savedSession: stored });
 
     const socket = getSocket();
 
     socket.on('connect', () => {
+      if (disconnectGraceTimer) {
+        clearTimeout(disconnectGraceTimer);
+        disconnectGraceTimer = null;
+      }
       set({ connectionStatus: 'connected' });
-      socket.emit('LIST_PUBLIC_ROOMS');
-      socket.emit('GET_PROFILE', { profileId: getOrCreateProfileId() });
-      socket.emit('GET_LEADERBOARD');
 
       const currentRoom = get().roomCode;
       const currentToken = get().sessionToken;
+      const currentSpectatorId = get().spectatorId;
+      const currentSpectatorName = get().spectatorName;
+
       if (currentRoom && currentToken) {
         void emitWithAck('RECONNECT_SESSION', {
           roomCode: currentRoom,
           sessionToken: currentToken,
+        }).then(() => {
+          voiceClient.handleSocketReconnect();
         });
-      } else {
-        const stored = loadStoredSession();
-        const urlParams =
-          typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-        const urlRoom = urlParams?.get('room')?.trim().toUpperCase();
-
-        if (stored && (!urlRoom || urlRoom === stored.roomCode)) {
-          set({ savedSession: stored });
-          void get().reconnectSavedSession(stored);
-        } else if (urlRoom) {
-          void get().fetchRoomPreview(urlRoom);
-        }
+      } else if (currentRoom && currentSpectatorId) {
+        void emitWithAck('RECONNECT_SPECTATOR', {
+          roomCode: currentRoom,
+          spectatorId: currentSpectatorId,
+          name: currentSpectatorName ?? 'Spectator',
+        }).then(() => {
+          voiceClient.handleSocketReconnect();
+        });
       }
     });
 
     socket.on('disconnect', () => {
-      set({ connectionStatus: 'disconnected' });
+      // If sitting on the home screen (not in a room), stay in clean HTTP standby ('ready')
+      if (!get().roomCode) {
+        set({ connectionStatus: 'ready' });
+        return;
+      }
+      // Grace period hides brief ~300ms Vercel Hobby 5-minute WebSocket refreshes
+      if (disconnectGraceTimer) clearTimeout(disconnectGraceTimer);
+      disconnectGraceTimer = setTimeout(() => {
+        disconnectGraceTimer = null;
+        if (!getSocket().connected && get().roomCode) {
+          set({ connectionStatus: 'disconnected' });
+        }
+      }, 2500);
     });
 
     socket.on('connect_error', () => {
-      set({ connectionStatus: 'disconnected' });
+      if (get().roomCode) {
+        set({ connectionStatus: 'disconnected' });
+      }
     });
 
     socket.on('PUBLIC_ROOMS_LIST', (rooms: PublicRoomSummary[]) => {
@@ -360,16 +437,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         window.history.replaceState({}, '', url.toString());
       }
 
+      const clockOffset = payload.state.serverTime - Date.now();
+      scheduleDeadlineSync(payload.state, clockOffset);
+
       set({
         roomCode: payload.roomCode,
         playerId: payload.playerId,
         spectatorId: null,
+        spectatorName: null,
         sessionToken: payload.sessionToken,
         savedSession: session,
         gameState: payload.state,
         roomPreview: null,
         roomPreviewError: null,
-        serverClockOffsetMs: payload.state.serverTime - Date.now(),
+        serverClockOffsetMs: clockOffset,
         diceSettledRollId: payload.state.lastRoll?.rollId ?? null,
       });
     });
@@ -382,17 +463,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
           url.searchParams.set('room', payload.roomCode);
           window.history.replaceState({}, '', url.toString());
         }
-        set({
+        const clockOffset = payload.state.serverTime - Date.now();
+        scheduleDeadlineSync(payload.state, clockOffset);
+        set((s) => ({
           roomCode: payload.roomCode,
           playerId: null,
           spectatorId: payload.spectatorId,
+          spectatorName: s.spectatorName ?? 'Spectator',
           sessionToken: null,
           gameState: payload.state,
           roomPreview: null,
           roomPreviewError: null,
-          serverClockOffsetMs: payload.state.serverTime - Date.now(),
+          serverClockOffsetMs: clockOffset,
           diceSettledRollId: payload.state.lastRoll?.rollId ?? null,
-        });
+        }));
       }
     );
 
@@ -415,15 +499,20 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     });
 
     socket.on('KICKED_FROM_ROOM', (payload: { message?: string }) => {
+      clearDeadlineSync();
       clearStoredSession();
+      disconnectSocket();
       if (typeof window !== 'undefined') {
         const url = new URL(window.location.href);
         url.searchParams.delete('room');
         window.history.replaceState({}, '', url.toString());
       }
       set({
+        connectionStatus: 'ready',
         roomCode: null,
         playerId: null,
+        spectatorId: null,
+        spectatorName: null,
         sessionToken: null,
         savedSession: null,
         gameState: null,
@@ -446,9 +535,12 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
         }
       }
 
+      const clockOffset = nextState.serverTime - Date.now();
+      scheduleDeadlineSync(nextState, clockOffset);
+
       set((s) => ({
         gameState: nextState,
-        serverClockOffsetMs: nextState.serverTime - Date.now(),
+        serverClockOffsetMs: clockOffset,
         unreadChatCount: s.unreadChatCount + unreadDelta,
       }));
     });
@@ -473,9 +565,33 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       }
     });
 
-    if (socket.connected) {
-      set({ connectionStatus: 'connected' });
-      socket.emit('LIST_PUBLIC_ROOMS');
+    // Hydrate home screen via lightweight HTTP REST (holds ZERO idle WebSocket memory!)
+    const urlParams =
+      typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const urlRoom = urlParams?.get('room')?.trim().toUpperCase();
+
+    void Promise.all([
+      fetchJson<{ rooms?: PublicRoomSummary[] }>('/rooms'),
+      fetchJson<{ leaderboard?: PlayerProfile[] }>('/api/leaderboard'),
+      fetchJson<{ profile?: PlayerProfile }>(
+        `/api/profile/${encodeURIComponent(getOrCreateProfileId())}`
+      ),
+    ]).then(([roomsRes, lbRes, profRes]) => {
+      const patch: Partial<GameStoreState> = {};
+      if (roomsRes?.rooms) patch.publicRooms = roomsRes.rooms;
+      if (lbRes?.leaderboard) patch.leaderboard = lbRes.leaderboard;
+      if (profRes?.profile) patch.myProfile = profRes.profile;
+      if (!get().roomCode && get().connectionStatus === 'connecting') {
+        patch.connectionStatus = roomsRes || lbRes || profRes ? 'ready' : 'disconnected';
+      }
+      set(patch);
+    });
+
+    // Only auto-open a WebSocket on page load if resuming an active saved seat
+    if (stored && (!urlRoom || urlRoom === stored.roomCode)) {
+      void get().reconnectSavedSession(stored);
+    } else if (urlRoom) {
+      void get().fetchRoomPreview(urlRoom);
     }
   },
 
@@ -484,10 +600,28 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   setTradeModalOpen: (open) => set({ tradeModalOpen: open }),
   setAnalyticsModalOpen: (open) => set({ analyticsModalOpen: open }),
   refreshProfile: (displayName) => {
-    getSocket().emit('GET_PROFILE', { profileId: getOrCreateProfileId(), displayName });
+    const pid = getOrCreateProfileId();
+    const sock = getSocket();
+    if (sock.connected) {
+      sock.emit('GET_PROFILE', { profileId: pid, displayName });
+      return;
+    }
+    const qs = displayName ? `?displayName=${encodeURIComponent(displayName)}` : '';
+    void fetchJson<{ profile?: PlayerProfile }>(`/api/profile/${encodeURIComponent(pid)}${qs}`).then(
+      (res) => {
+        if (res?.profile) set({ myProfile: res.profile });
+      }
+    );
   },
   refreshLeaderboard: () => {
-    getSocket().emit('GET_LEADERBOARD');
+    const sock = getSocket();
+    if (sock.connected) {
+      sock.emit('GET_LEADERBOARD');
+      return;
+    }
+    void fetchJson<{ leaderboard?: PlayerProfile[] }>('/api/leaderboard').then((res) => {
+      if (res?.leaderboard) set({ leaderboard: res.leaderboard });
+    });
   },
   setChatOpen: (open) =>
     set((s) => ({
@@ -517,14 +651,14 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   fetchRoomPreview: async (roomCode) => {
     const code = roomCode.trim().toUpperCase();
     if (!code) return;
-    const res = await emitWithAck<
-      { roomCode: string },
-      { ok: boolean; preview?: RoomPreview; error?: string }
-    >('GET_ROOM_PREVIEW', { roomCode: code });
-    if (res.ok && res.preview) {
+    // Prefer lightweight HTTP GET so invite previews load instantly without opening a WebSocket
+    const res = await fetchJson<{ ok?: boolean; preview?: RoomPreview; error?: string }>(
+      `/api/room/${encodeURIComponent(code)}`
+    );
+    if (res?.ok && res.preview) {
       set({ roomPreview: res.preview, roomPreviewError: null });
     } else {
-      set({ roomPreview: null, roomPreviewError: res.error ?? 'Room not found.' });
+      set({ roomPreview: null, roomPreviewError: res?.error ?? `Room "${code}" not found.` });
     }
   },
 
@@ -567,14 +701,19 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
     });
     if (!res.ok) {
       clearStoredSession();
-      set({ savedSession: null });
+      disconnectSocket();
+      set({ savedSession: null, connectionStatus: 'ready' });
     }
     return res;
   },
 
   leaveRoom: async () => {
     voiceClient.leave();
-    await emitWithAck('LEAVE_ROOM');
+    clearDeadlineSync();
+    if (getSocket().connected) {
+      await emitWithAck('LEAVE_ROOM');
+    }
+    disconnectSocket();
     clearStoredSession();
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
@@ -582,9 +721,11 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       window.history.replaceState({}, '', url.toString());
     }
     set({
+      connectionStatus: 'ready',
       roomCode: null,
       playerId: null,
       spectatorId: null,
+      spectatorName: null,
       sessionToken: null,
       savedSession: null,
       gameState: null,
@@ -597,14 +738,17 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
       tradeModalOpen: false,
       chatOpen: false,
     });
+    get().refreshPublicRooms();
+    get().refreshLeaderboard();
   },
 
   joinSpectator: async (roomCode, name) => {
     tabletopAudio.unlock();
-    set({ busyAction: true });
+    const clean = name?.trim() || 'Spectator';
+    set({ busyAction: true, spectatorName: clean });
     const res = await emitWithAck('JOIN_SPECTATOR', {
       roomCode: roomCode.trim().toUpperCase(),
-      name: name?.trim() || 'Spectator',
+      name: clean,
     });
     set({ busyAction: false });
     return res;
@@ -613,7 +757,16 @@ export const useGameStore = create<GameStoreState>((set, get) => ({
   setSpectatorQueue: (wantsNextMatch) => emitWithAck('SET_SPECTATOR_QUEUE', { wantsNextMatch }),
 
   refreshPublicRooms: () => {
-    getSocket().emit('LIST_PUBLIC_ROOMS');
+    const sock = getSocket();
+    if (sock.connected) {
+      sock.emit('LIST_PUBLIC_ROOMS');
+      return;
+    }
+    void fetchJson<{ rooms?: PublicRoomSummary[] }>('/rooms').then((res) => {
+      if (res?.rooms) {
+        set({ publicRooms: res.rooms, connectionStatus: 'ready' });
+      }
+    });
   },
 
   updateSettings: (patch) => emitWithAck('UPDATE_SETTINGS', patch),

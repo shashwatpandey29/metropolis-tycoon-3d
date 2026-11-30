@@ -155,14 +155,16 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
     setCanNativeShare(typeof navigator !== 'undefined' && typeof navigator.share === 'function');
   }, []);
 
+  const isServerReachable = connectionStatus === 'connected' || connectionStatus === 'ready';
+
   useEffect(() => {
-    if (initialRoomCode && connectionStatus === 'connected' && !gameState) {
+    if (initialRoomCode && isServerReachable && !gameState) {
       const code = initialRoomCode.trim().toUpperCase();
       setJoinCode(code);
       setTab('join');
       void fetchRoomPreview(code);
     }
-  }, [initialRoomCode, connectionStatus, gameState, fetchRoomPreview]);
+  }, [initialRoomCode, isServerReachable, gameState, fetchRoomPreview]);
 
   const inviteUrl =
     typeof window !== 'undefined' && gameState
@@ -737,17 +739,21 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
 
           <div
             className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${
-              connectionStatus === 'connected'
+              isServerReachable
                 ? 'border-emerald-400/40 bg-emerald-950/60 text-emerald-300'
                 : 'border-amber-400/40 bg-amber-950/60 text-amber-300'
             }`}
           >
-            {connectionStatus === 'connected' ? (
+            {isServerReachable ? (
               <Wifi className="h-3.5 w-3.5" aria-hidden="true" />
             ) : (
               <WifiOff className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            {connectionStatus === 'connected' ? 'Multiplayer Online' : 'Connecting...'}
+            {connectionStatus === 'connected'
+              ? 'Live Connected'
+              : connectionStatus === 'ready'
+                ? 'Multiplayer Ready'
+                : 'Connecting...'}
           </div>
         </div>
 
@@ -965,7 +971,7 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
                   </p>
                   <button
                     type="button"
-                    disabled={busyAction || connectionStatus !== 'connected'}
+                    disabled={busyAction}
                     onClick={() =>
                       void createRoom(playerName || 'Host', selectedToken, selectedColor, {
                         roomName: `${playerName.trim() || 'Private'}'s Table`,
@@ -999,9 +1005,7 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
                   />
                   <button
                     type="submit"
-                    disabled={
-                      busyAction || joinCode.trim().length < 4 || connectionStatus !== 'connected'
-                    }
+                    disabled={busyAction || joinCode.trim().length < 4}
                     className="w-full rounded-xl bg-gradient-to-r from-emerald-400 to-teal-500 py-3.5 text-sm font-extrabold text-stone-950 shadow-lg transition hover:brightness-110 disabled:opacity-50"
                   >
                     {roomPreview ? `Join ${roomPreview.roomName}` : 'Join Game'}

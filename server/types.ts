@@ -416,6 +416,10 @@ export interface PersistedRoomRecord {
   roomCode: string;
   state: GameState;
   sessionTokens: Record<string, string>; // sessionToken -> playerId
+  playerSockets?: Record<string, string>; // playerId -> socketId (serverless hydration)
+  spectatorSockets?: Record<string, string>; // spectatorId -> socketId (serverless hydration)
+  secretMissions?: Record<string, SecretMission>; // private per-player missions (never in STATE_UPDATE)
+  pendingPostBailRoll?: { total: number; fromPos: number } | null;
   chanceDeck: string[];
   communityDeck: string[];
   updatedAt: number;

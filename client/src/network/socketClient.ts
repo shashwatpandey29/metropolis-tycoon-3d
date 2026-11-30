@@ -12,15 +12,15 @@ export interface StoredSession {
 }
 
 /**
- * Resolves the authoritative Socket.io endpoint:
- * - If NEXT_PUBLIC_SOCKET_URL is explicitly configured (split Vercel + Render deploy), use it.
- * - Otherwise default to same-origin (window.location.origin) so unified single-origin
- *   cloud deployments and global HTTPS tunnels work seamlessly over WSS with zero CORS issues.
+ * Resolves the authoritative backend base URL:
+ * - If NEXT_PUBLIC_SOCKET_URL is explicitly configured (split deploy), use it.
+ * - Otherwise default to same-origin (window.location.origin) so Vercel Services
+ *   and single-origin deployments route cleanly with zero CORS overhead.
  */
-function resolveSocketUrl(): string {
+export function resolveApiBaseUrl(): string {
   const configured = process.env.NEXT_PUBLIC_SOCKET_URL?.trim();
   if (configured && configured !== 'same-origin') {
-    return configured;
+    return configured.replace(/\/+$/, '');
   }
   if (typeof window !== 'undefined') {
     return window.location.origin;
@@ -30,32 +30,75 @@ function resolveSocketUrl(): string {
 
 let socketInstance: Socket | null = null;
 
+/**
+ * Returns the shared Socket.IO client configured for Vercel Fluid Compute:
+ * - `transports: ['websocket']` (required on Vercel Functions — HTTP long-polling is incompatible)
+ * - `autoConnect: false` (home screen uses lightweight HTTP REST so idle tabs hold zero WebSocket memory)
+ * - Fast exponential reconnect so Hobby 300s WebSocket refreshes feel completely seamless
+ */
 export function getSocket(): Socket {
   if (!socketInstance) {
-    socketInstance = io(resolveSocketUrl(), {
+    socketInstance = io(resolveApiBaseUrl(), {
       path: '/socket.io',
-      autoConnect: true,
-      transports: ['websocket', 'polling'],
+      autoConnect: false,
+      transports: ['websocket'],
       reconnection: true,
       reconnectionAttempts: Infinity,
-      reconnectionDelay: 800,
-      reconnectionDelayMax: 5000,
+      reconnectionDelay: 350,
+      reconnectionDelayMax: 3000,
     });
   }
   return socketInstance;
 }
 
-export function emitWithAck<T = Record<string, unknown>, R = ActionResponse>(
+export function ensureSocketConnected(timeoutMs = 8000): Promise<boolean> {
+  const socket = getSocket();
+  if (socket.connected) return Promise.resolve(true);
+
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (ok: boolean) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      socket.off('connect', onConnect);
+      socket.off('connect_error', onError);
+      resolve(ok);
+    };
+
+    const onConnect = () => done(true);
+    const onError = () => {
+      // Allow Socket.IO reconnection retries until timeout expires
+    };
+
+    const timer = setTimeout(() => done(false), timeoutMs);
+    socket.on('connect', onConnect);
+    socket.on('connect_error', onError);
+    if (!socket.active) {
+      socket.connect();
+    }
+  });
+}
+
+export function disconnectSocket(): void {
+  if (socketInstance && (socketInstance.connected || socketInstance.active)) {
+    socketInstance.disconnect();
+  }
+}
+
+export async function emitWithAck<T = Record<string, unknown>, R = ActionResponse>(
   event: string,
   payload?: T
 ): Promise<R> {
-  return new Promise((resolve) => {
-    const socket = getSocket();
-    if (!socket.connected) {
-      resolve({ ok: false, error: 'Disconnected from game server. Reconnecting...' } as R);
-      return;
+  const socket = getSocket();
+  if (!socket.connected) {
+    const ok = await ensureSocketConnected(7000);
+    if (!ok || !socket.connected) {
+      return { ok: false, error: 'Unable to reach game server. Please try again.' } as R;
     }
+  }
 
+  return new Promise((resolve) => {
     const timeout = setTimeout(() => {
       resolve({ ok: false, error: 'Server did not respond in time.' } as R);
     }, 8000);

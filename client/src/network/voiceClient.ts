@@ -73,9 +73,13 @@ class PeerVoiceManager {
       // Newly joined peer will initiate offers to existing peers; nothing needed here
     });
 
-    socket.on('VOICE_PEER_LEFT', ({ socketId }: { socketId: string }) => {
-      this.closePeer(socketId);
-    });
+    socket.on(
+      'VOICE_PEER_LEFT',
+      ({ socketId, participantId }: { socketId: string; participantId?: string }) => {
+        if (socketId) this.closePeer(socketId);
+        if (participantId) this.closePeer(participantId);
+      }
+    );
 
     socket.on(
       'VOICE_SIGNAL',
@@ -238,6 +242,42 @@ class PeerVoiceManager {
 
     this.notify();
     return true;
+  }
+
+  /**
+   * Silently re-registers our new socketId in the room's voice roster after a
+   * Vercel Hobby 300s WebSocket reconnect — existing P2P audio tracks stay live!
+   */
+  public handleSocketReconnect() {
+    if (!this.joined) return;
+    const socket = getSocket();
+    if (!socket.connected) return;
+    socket.emit(
+      'VOICE_JOIN',
+      { silentRefresh: true },
+      async (res?: { ok: boolean; peers?: VoicePeer[] }) => {
+        if (!res?.ok) return;
+        this.syncTrackEnabled();
+        for (const peer of res.peers ?? []) {
+          if (peer.socketId === socket.id) continue;
+          const existing = this.pcs.get(peer.socketId);
+          if (existing && existing.connectionState !== 'failed' && existing.connectionState !== 'closed') {
+            continue;
+          }
+          const pc = this.createPeerConnection(peer.socketId);
+          try {
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            socket.emit('VOICE_SIGNAL', {
+              targetSocketId: peer.socketId,
+              signal: { sdp: pc.localDescription },
+            });
+          } catch (err) {
+            console.warn('[Voice] Reconnect offer warning:', err);
+          }
+        }
+      }
+    );
   }
 
   public leave() {

@@ -79,6 +79,13 @@ export interface RoomBroadcaster {
   onMatchFinished?: (state: GameState) => void;
 }
 
+export interface GameRoomOptions {
+  /** Keep live player/spectator socket bindings & connected flags when hydrating from shared Redis */
+  preserveLiveConnections?: boolean;
+  /** Disable in-process 250ms setInterval (use deadline-driven checkDeadlines() in serverless mode) */
+  disableTickLoop?: boolean;
+}
+
 export class GameRoom {
   public state: GameState;
   private sessionTokens = new Map<string, string>(); // sessionToken -> playerId
@@ -89,13 +96,16 @@ export class GameRoom {
   private communityDeck: string[];
   private tickInterval: NodeJS.Timeout | null = null;
   private pendingPostBailRoll: { total: number; fromPos: number } | null = null;
+  private readonly disableTickLoop: boolean;
 
   constructor(
     roomCode: string,
     private readonly broadcaster: RoomBroadcaster,
     initialSettings?: Partial<RoomSettings>,
-    restored?: PersistedRoomRecord
+    restored?: PersistedRoomRecord,
+    options?: GameRoomOptions
   ) {
+    this.disableTickLoop = Boolean(options?.disableTickLoop);
     if (restored) {
       this.state = structuredClone(restored.state);
       // Backfill new richup.io settings defaults if restoring an older record
@@ -140,13 +150,38 @@ export class GameRoom {
       for (const [tok, pid] of Object.entries(restored.sessionTokens)) {
         this.sessionTokens.set(tok, pid);
       }
-      for (const p of this.state.players) {
-        p.connected = false;
+      if (restored.secretMissions) {
+        for (const [pid, mission] of Object.entries(restored.secretMissions)) {
+          if (mission) this.secretMissions.set(pid, structuredClone(mission));
+        }
       }
+      this.pendingPostBailRoll = restored.pendingPostBailRoll
+        ? { ...restored.pendingPostBailRoll }
+        : null;
       if (!Array.isArray(this.state.fxEvents)) {
         this.state.fxEvents = [];
       }
-      this.state.spectators = [];
+      if (!Array.isArray(this.state.spectators)) {
+        this.state.spectators = [];
+      }
+
+      if (options?.preserveLiveConnections) {
+        if (restored.playerSockets) {
+          for (const [pid, sid] of Object.entries(restored.playerSockets)) {
+            if (sid) this.playerSockets.set(pid, sid);
+          }
+        }
+        if (restored.spectatorSockets) {
+          for (const [specId, sid] of Object.entries(restored.spectatorSockets)) {
+            if (sid) this.spectatorSockets.set(specId, sid);
+          }
+        }
+      } else {
+        for (const p of this.state.players) {
+          p.connected = false;
+        }
+        this.state.spectators = [];
+      }
     } else {
       const decks = createShuffledDecks();
       this.chanceDeck = decks.chanceDeck;
@@ -256,6 +291,12 @@ export class GameRoom {
       roomCode: this.state.roomCode,
       state: structuredClone(this.state),
       sessionTokens: Object.fromEntries(this.sessionTokens.entries()),
+      playerSockets: Object.fromEntries(this.playerSockets.entries()),
+      spectatorSockets: Object.fromEntries(this.spectatorSockets.entries()),
+      secretMissions: Object.fromEntries(
+        Array.from(this.secretMissions.entries()).map(([k, v]) => [k, structuredClone(v)])
+      ),
+      pendingPostBailRoll: this.pendingPostBailRoll ? { ...this.pendingPostBailRoll } : null,
       chanceDeck: [...this.chanceDeck],
       communityDeck: [...this.communityDeck],
       updatedAt: Date.now(),
@@ -318,7 +359,21 @@ export class GameRoom {
     return { ok: true, spectatorId, state: this.snapshot() };
   }
 
-  public leaveSpectator(socketId: string): boolean {
+  public reconnectSpectator(
+    socketId: string,
+    spectatorId: string,
+    fallbackName = 'Spectator'
+  ): { ok: true; spectatorId: string; state: GameState } | { ok: false; error: string } {
+    const existing = this.state.spectators.find((s) => s.id === spectatorId);
+    if (existing) {
+      this.spectatorSockets.set(spectatorId, socketId);
+      this.commitAndBroadcast();
+      return { ok: true, spectatorId, state: this.snapshot() };
+    }
+    return this.joinSpectator(socketId, fallbackName);
+  }
+
+  public leaveSpectator(socketId: string, silent = false): boolean {
     const specId = this.getSpectatorIdBySocket(socketId);
     if (!specId) return false;
     this.spectatorSockets.delete(socketId);
@@ -328,7 +383,9 @@ export class GameRoom {
     const spec = this.state.spectators.find((s) => s.id === specId);
     this.state.spectators = this.state.spectators.filter((s) => s.id !== specId);
     if (spec) {
-      this.addLog('system', `👁️ ${spec.name} stopped watching.`);
+      if (!silent) {
+        this.addLog('system', `👁️ ${spec.name} stopped watching.`);
+      }
       this.commitAndBroadcast();
     }
     return true;
@@ -422,11 +479,18 @@ export class GameRoom {
       return { ok: false, error: 'Seat no longer exists in this room.' };
     }
 
+    const wasOfflineLong =
+      !player.connected &&
+      player.disconnectedAt !== null &&
+      Date.now() - player.disconnectedAt > 20_000;
+
     this.playerSockets.set(playerId, socketId);
     player.connected = true;
     player.disconnectedAt = null;
 
-    this.addLog('system', `${player.name} reconnected to their seat.`, player);
+    if (wasOfflineLong) {
+      this.addLog('system', `${player.name} reconnected to their seat.`, player);
+    }
     this.pushPrivateMission(playerId);
     this.commitAndBroadcast(true);
 
@@ -441,7 +505,7 @@ export class GameRoom {
     };
   }
 
-  public handleDisconnect(socketId: string): void {
+  public handleDisconnect(socketId: string, silent = false): void {
     const playerId = this.getPlayerIdBySocket(socketId);
     if (!playerId) return;
     const player = getPlayer(this.state, playerId);
@@ -450,7 +514,9 @@ export class GameRoom {
 
     player.connected = false;
     player.disconnectedAt = Date.now();
-    this.addLog('system', `${player.name} lost connection (seat held for reconnect).`, player);
+    if (!silent) {
+      this.addLog('system', `${player.name} lost connection (seat held for reconnect).`, player);
+    }
     this.commitAndBroadcast(true);
   }
 
@@ -2235,7 +2301,7 @@ export class GameRoom {
   // =========================================================================
 
   private startTickLoop(): void {
-    if (this.tickInterval) return;
+    if (this.disableTickLoop || this.tickInterval) return;
     this.tickInterval = setInterval(() => this.onTick(), 250);
   }
 
@@ -2244,6 +2310,17 @@ export class GameRoom {
       clearInterval(this.tickInterval);
       this.tickInterval = null;
     }
+  }
+
+  /**
+   * Public idempotent deadline check — safe to call on-demand in stateless
+   * serverless deployments (Vercel Fluid Compute) before any action or via SYNC_TIMERS.
+   * Returns true if a deadline fired and mutated room state.
+   */
+  public checkDeadlines(): boolean {
+    const beforeVersion = this.state.stateVersion;
+    this.onTick();
+    return this.state.stateVersion !== beforeVersion;
   }
 
   private onTick(): void {

@@ -11,9 +11,12 @@
     "test": "tsc -p tsconfig.test.json && node --test dist-test/rulesEngine.test.js"
   },
   "dependencies": {
+    "@socket.io/redis-adapter": "^8.3.0",
+    "@upstash/redis": "^1.41.1",
     "cors": "^2.8.5",
     "dotenv": "^16.5.0",
     "express": "^5.1.0",
+    "ioredis": "^6.1.0",
     "mongodb": "^7.9.1",
     "socket.io": "^4.8.4"
   },

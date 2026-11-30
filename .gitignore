@@ -6,6 +6,7 @@ out/
 .env
 .env.local
 .env.*.local
+.vercel/
 server/data/
 *.log
 *.tsbuildinfo
