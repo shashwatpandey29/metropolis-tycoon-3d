@@ -2,6 +2,7 @@
   "name": "metropolis-tycoon-3d",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "METROPOLIS TYCOON 3D — Real-time humans-only multiplayer 3D Monopoly monorepo",
   "workspaces": [
     "client",
