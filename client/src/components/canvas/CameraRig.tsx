@@ -12,20 +12,20 @@ const DESKTOP_OVERVIEW_POS = new THREE.Vector3(0, 14.8, 12.4);
 const DESKTOP_OVERVIEW_TARGET = new THREE.Vector3(0, 0, 0.55);
 
 const TAN_HALF_FOV = Math.tan(THREE.MathUtils.degToRad(40 / 2)); // ~0.36397
-const BOARD_HALF_WITH_MARGIN = FRAME_OUTER / 2 + 0.35; // 7.5 units (tight mobile portrait fit)
+const BOARD_HALF_WITH_MARGIN = FRAME_OUTER / 2 + 0.14; // 7.29 units (edge-to-edge crisp mobile portrait fit)
 
 /**
  * Computes exact portrait overview camera coordinates so the entire 14.3-unit
- * mahogany frame (including GO and Jail front corners) fits cleanly edge-to-edge
- * at any mobile portrait aspect ratio.
+ * mahogany frame fills ~97% of smartphone width at a steep 74° top-down angle,
+ * eliminating perspective blur and maximizing tile text resolution in overview.
  */
 function computePortraitOverview(aspect: number): { pos: THREE.Vector3; dist: number } {
   const safeAspect = Math.max(aspect, 0.38);
   const tanHalfH = TAN_HALF_FOV * safeAspect;
-  // Steep 68° elevation angle minimizes foreshortening & maximizes tile legibility on phones
-  const elevY = 0.927;
-  const elevZ = 0.375;
-  const dist = BOARD_HALF_WITH_MARGIN / tanHalfH + 3.2;
+  // Steep 74° elevation minimizes foreshortening & keeps far tiles razor-sharp on phones
+  const elevY = 0.961;
+  const elevZ = 0.276;
+  const dist = BOARD_HALF_WITH_MARGIN / tanHalfH + 1.0;
   return {
     pos: new THREE.Vector3(0, dist * elevY, dist * elevZ),
     dist,

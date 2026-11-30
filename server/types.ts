@@ -3,6 +3,14 @@ export type MapThemeId = 'metropolis' | 'neon_tokyo' | 'royal_india' | 'monte_ca
 export type SpeedDieFace = 1 | 2 | 3 | 'MR_MONOPOLY' | 'BUS';
 
 export type TokenType =
+  | 'spider_man'
+  | 'iron_man'
+  | 'batman'
+  | 'captain_america'
+  | 'thor'
+  | 'hulk'
+  | 'black_panther'
+  | 'wonder_woman'
   | 'top_hat'
   | 'roadster'
   | 'battleship'

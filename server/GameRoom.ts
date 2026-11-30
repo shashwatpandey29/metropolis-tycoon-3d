@@ -128,7 +128,7 @@ export class GameRoom {
         dynamicEconomy: this.state.settings.dynamicEconomy ?? false,
         skyscrapersEnabled: this.state.settings.skyscrapersEnabled ?? false,
         secretMissions: this.state.settings.secretMissions ?? false,
-        unlockAllTokens: this.state.settings.unlockAllTokens ?? false,
+        unlockAllTokens: true,
       };
       if (this.state.pendingBusOptions === undefined) {
         this.state.pendingBusOptions = null;
@@ -209,7 +209,7 @@ export class GameRoom {
         dynamicEconomy: initialSettings?.dynamicEconomy ?? false,
         skyscrapersEnabled: initialSettings?.skyscrapersEnabled ?? false,
         secretMissions: initialSettings?.secretMissions ?? false,
-        unlockAllTokens: initialSettings?.unlockAllTokens ?? false,
+        unlockAllTokens: true,
       };
       this.state = {
         roomCode,

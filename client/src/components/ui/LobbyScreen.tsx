@@ -24,8 +24,10 @@ import {
   getClientTheme,
 } from '../../network/mapThemes';
 import {
-  ALL_TOKENS,
+  BASE_TOKENS,
+  HERO_TOKENS,
   PLAYER_COLORS,
+  PRESTIGE_TOKENS,
   TOKEN_META,
   type RoomSettings,
   type TokenType,
@@ -45,7 +47,6 @@ const RULE_TOGGLES: {
     | 'dynamicEconomy'
     | 'skyscrapersEnabled'
     | 'secretMissions'
-    | 'unlockAllTokens'
     | 'doubleRentFullSet'
     | 'evenBuild'
     | 'auctionsEnabled'
@@ -75,11 +76,6 @@ const RULE_TOGGLES: {
     key: 'secretMissions',
     label: '🎯 Private Secret Missions',
     desc: 'Each player gets a hidden side objective for a surprise +300 bonus',
-  },
-  {
-    key: 'unlockAllTokens',
-    label: '👑 Unlock Prestige Tokens for Table',
-    desc: 'Let everyone pick Crown, Biplane, Superyacht & Cyber Drone in this room',
   },
   {
     key: 'doubleRentFullSet',
@@ -142,7 +138,7 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
 
   const [tab, setTab] = useState<'play' | 'join'>(initialRoomCode ? 'join' : 'play');
   const [playerName, setPlayerName] = useState('');
-  const [selectedToken, setSelectedToken] = useState<TokenType>('top_hat');
+  const [selectedToken, setSelectedToken] = useState<TokenType>('spider_man');
   const [selectedColor, setSelectedColor] = useState<string>(PLAYER_COLORS[0]);
   const [joinCode, setJoinCode] = useState(initialRoomCode.toUpperCase());
   const [lobbyChatDraft, setLobbyChatDraft] = useState('');
@@ -393,47 +389,78 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                  {ALL_TOKENS.map((tok) => {
-                    const owner = takenTokens.get(tok);
-                    const isMine = owner === playerId;
-                    const isTakenOther = Boolean(owner && !isMine);
-                    const meta = TOKEN_META[tok];
-                    const isLocked =
-                      Boolean(meta.prestige) &&
-                      !gameState.settings.unlockAllTokens &&
-                      !(myProfile?.unlockedTokens ?? []).includes(tok);
-                    return (
-                      <button
-                        key={tok}
-                        type="button"
-                        disabled={isTakenOther || isLocked}
-                        title={
-                          isLocked
-                            ? `Prestige Piece — ${meta.unlockHint} (or enable Unlock Prestige Tokens in room rules)`
-                            : meta.label
-                        }
-                        onClick={() => void selectToken(tok)}
-                        className={`relative flex flex-col items-center justify-center rounded-xl border p-2 text-center transition ${
-                          isMine
-                            ? 'border-amber-400 bg-amber-500/22 text-amber-100'
-                            : isTakenOther || isLocked
-                              ? 'cursor-not-allowed border-white/5 bg-black/25 opacity-35'
-                              : meta.prestige
-                                ? 'border-amber-400/35 bg-amber-500/10 text-amber-100 hover:border-amber-300'
-                                : 'border-white/10 bg-black/25 text-amber-100/80 hover:border-amber-400/50'
-                        }`}
-                      >
-                        {isLocked && (
-                          <span className="absolute top-1 right-1 text-[9px]" aria-hidden="true">
-                            🔒
-                          </span>
-                        )}
-                        <span className="text-xl">{meta.glyph}</span>
-                        <span className="mt-1 text-[10px] font-semibold">{meta.label}</span>
-                      </button>
-                    );
-                  })}
+                <div className="space-y-2.5">
+                  <div>
+                    <p className="mb-1.5 text-[10px] font-bold tracking-wider text-rose-300/90 uppercase">
+                      🦸 Superheroes (All Unlocked)
+                    </p>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {HERO_TOKENS.map((tok) => {
+                        const owner = takenTokens.get(tok);
+                        const isMine = owner === playerId;
+                        const isTakenOther = Boolean(owner && !isMine);
+                        const meta = TOKEN_META[tok];
+                        return (
+                          <button
+                            key={tok}
+                            type="button"
+                            disabled={isTakenOther}
+                            title={meta.finish}
+                            onClick={() => void selectToken(tok)}
+                            className={`flex flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-center transition ${
+                              isMine
+                                ? 'border-amber-400 bg-amber-500/25 text-amber-100 ring-1 ring-amber-400/50'
+                                : isTakenOther
+                                  ? 'cursor-not-allowed border-white/5 bg-black/25 opacity-35'
+                                  : 'border-rose-400/25 bg-rose-950/20 text-amber-50/90 hover:border-amber-400/60'
+                            }`}
+                          >
+                            <span className="text-lg leading-none">{meta.glyph}</span>
+                            <span className="mt-1 truncate text-[10px] font-semibold">
+                              {meta.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <p className="mb-1.5 text-[10px] font-bold tracking-wider text-amber-200/70 uppercase">
+                      🏛️ Classics &amp; Luxury
+                    </p>
+                    <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+                      {[...BASE_TOKENS, ...PRESTIGE_TOKENS].map((tok) => {
+                        const owner = takenTokens.get(tok);
+                        const isMine = owner === playerId;
+                        const isTakenOther = Boolean(owner && !isMine);
+                        const meta = TOKEN_META[tok];
+                        return (
+                          <button
+                            key={tok}
+                            type="button"
+                            disabled={isTakenOther}
+                            title={meta.finish}
+                            onClick={() => void selectToken(tok)}
+                            className={`flex flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-center transition ${
+                              isMine
+                                ? 'border-amber-400 bg-amber-500/22 text-amber-100'
+                                : isTakenOther
+                                  ? 'cursor-not-allowed border-white/5 bg-black/25 opacity-35'
+                                  : meta.category === 'luxury'
+                                    ? 'border-amber-400/30 bg-amber-500/10 text-amber-100 hover:border-amber-300'
+                                    : 'border-white/10 bg-black/25 text-amber-100/80 hover:border-amber-400/50'
+                            }`}
+                          >
+                            <span className="text-lg leading-none">{meta.glyph}</span>
+                            <span className="mt-1 truncate text-[10px] font-semibold">
+                              {meta.label}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -895,44 +922,69 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
                 </div>
               </div>
 
-              <div>
-                <p className="mb-2 text-xs font-semibold tracking-wider text-amber-200/80 uppercase">
-                  Choose 3D Piece
+              <div className="space-y-2.5">
+                <p className="text-xs font-semibold tracking-wider text-amber-200/80 uppercase">
+                  Choose 3D Piece · All 18 Unlocked
                 </p>
-                <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
-                  {ALL_TOKENS.map((tok) => {
-                    const meta = TOKEN_META[tok];
-                    const isLocked =
-                      Boolean(meta.prestige) && !(myProfile?.unlockedTokens ?? []).includes(tok);
-                    return (
-                      <button
-                        key={tok}
-                        type="button"
-                        disabled={isLocked}
-                        title={
-                          isLocked
-                            ? `Prestige Piece — ${meta.unlockHint} (or unlock inside a room)`
-                            : meta.label
-                        }
-                        onClick={() => setSelectedToken(tok)}
-                        className={`relative flex flex-col items-center justify-center rounded-xl border p-2 transition ${
-                          selectedToken === tok
-                            ? 'border-amber-400 bg-amber-500/20 text-amber-100'
-                            : isLocked
-                              ? 'cursor-not-allowed border-white/5 bg-black/20 opacity-35'
-                              : 'border-white/10 bg-black/25 text-white/70 hover:border-amber-400/40'
-                        }`}
-                      >
-                        {isLocked && (
-                          <span className="absolute top-1 right-1 text-[9px]" aria-hidden="true">
-                            🔒
+
+                <div>
+                  <p className="mb-1.5 text-[10px] font-bold tracking-wider text-rose-300/90 uppercase">
+                    🦸 Superheroes
+                  </p>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {HERO_TOKENS.map((tok) => {
+                      const meta = TOKEN_META[tok];
+                      return (
+                        <button
+                          key={tok}
+                          type="button"
+                          title={meta.finish}
+                          onClick={() => setSelectedToken(tok)}
+                          className={`flex flex-col items-center justify-center rounded-xl border px-1.5 py-2 transition ${
+                            selectedToken === tok
+                              ? 'border-amber-400 bg-amber-500/25 text-amber-100 ring-1 ring-amber-400/50'
+                              : 'border-rose-400/25 bg-rose-950/20 text-white/85 hover:border-amber-400/60'
+                          }`}
+                        >
+                          <span className="text-lg leading-none">{meta.glyph}</span>
+                          <span className="mt-1 truncate text-[10px] font-semibold">
+                            {meta.label}
                           </span>
-                        )}
-                        <span className="text-xl">{meta.glyph}</span>
-                        <span className="mt-1 text-[10px] font-semibold">{meta.label}</span>
-                      </button>
-                    );
-                  })}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-1.5 text-[10px] font-bold tracking-wider text-amber-200/70 uppercase">
+                    🏛️ Classics &amp; Luxury
+                  </p>
+                  <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+                    {[...BASE_TOKENS, ...PRESTIGE_TOKENS].map((tok) => {
+                      const meta = TOKEN_META[tok];
+                      return (
+                        <button
+                          key={tok}
+                          type="button"
+                          title={meta.finish}
+                          onClick={() => setSelectedToken(tok)}
+                          className={`flex flex-col items-center justify-center rounded-xl border px-1.5 py-2 transition ${
+                            selectedToken === tok
+                              ? 'border-amber-400 bg-amber-500/22 text-amber-100'
+                              : meta.category === 'luxury'
+                                ? 'border-amber-400/30 bg-amber-500/10 text-amber-100/90 hover:border-amber-300'
+                                : 'border-white/10 bg-black/25 text-white/75 hover:border-amber-400/40'
+                          }`}
+                        >
+                          <span className="text-lg leading-none">{meta.glyph}</span>
+                          <span className="mt-1 truncate text-[10px] font-semibold">
+                            {meta.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1119,7 +1171,7 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
               </div>
               {leaderboard.length === 0 ? (
                 <p className="text-[11px] text-white/45">
-                  Finish a match to claim #1 and unlock Prestige 3D pieces!
+                  Finish a match to claim #1 on the Hall of Tycoons leaderboard!
                 </p>
               ) : (
                 <div className="max-h-32 space-y-1 overflow-y-auto pr-1 text-[11px]">

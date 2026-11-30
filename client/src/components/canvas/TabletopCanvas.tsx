@@ -168,9 +168,9 @@ export default function TabletopCanvas() {
         key={canvasKey}
         style={{ width: '100%', height: '100%' }}
         shadows={!isMobile}
-        dpr={isMobile ? [1, 1.25] : [1, 1.5]}
+        dpr={isMobile ? [1, 2.5] : [1, 2]}
         camera={{
-          position: isMobile ? [0, 44, 17.8] : [0, 14.8, 12.4],
+          position: isMobile ? [0, 39.5, 11.4] : [0, 14.8, 12.4],
           fov: 40,
           near: isMobile ? 1.5 : 0.4,
           far: 250,

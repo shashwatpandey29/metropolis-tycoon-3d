@@ -3,6 +3,14 @@ export type MapThemeId = 'metropolis' | 'neon_tokyo' | 'royal_india' | 'monte_ca
 export type SpeedDieFace = 1 | 2 | 3 | 'MR_MONOPOLY' | 'BUS';
 
 export type TokenType =
+  | 'spider_man'
+  | 'iron_man'
+  | 'batman'
+  | 'captain_america'
+  | 'thor'
+  | 'hulk'
+  | 'black_panther'
+  | 'wonder_woman'
   | 'top_hat'
   | 'roadster'
   | 'battleship'
@@ -398,6 +406,17 @@ export interface ActionResponse {
 
 export type CameraMode = 'overview' | 'follow' | 'free';
 
+export const HERO_TOKENS: TokenType[] = [
+  'spider_man',
+  'iron_man',
+  'batman',
+  'captain_america',
+  'thor',
+  'hulk',
+  'black_panther',
+  'wonder_woman',
+];
+
 export const BASE_TOKENS: TokenType[] = [
   'top_hat',
   'roadster',
@@ -414,7 +433,7 @@ export const PRESTIGE_TOKENS: TokenType[] = [
   'cyber_drone',
 ];
 
-export const ALL_TOKENS: TokenType[] = [...BASE_TOKENS, ...PRESTIGE_TOKENS];
+export const ALL_TOKENS: TokenType[] = [...HERO_TOKENS, ...BASE_TOKENS, ...PRESTIGE_TOKENS];
 
 export const PLAYER_COLORS: string[] = [
   '#e0b44c',
@@ -429,41 +448,99 @@ export const PLAYER_COLORS: string[] = [
 
 export const TOKEN_META: Record<
   TokenType,
-  { label: string; finish: string; glyph: string; prestige?: boolean; unlockHint?: string }
+  {
+    label: string;
+    finish: string;
+    glyph: string;
+    category: 'hero' | 'classic' | 'luxury';
+    accent?: string;
+  }
 > = {
-  top_hat: { label: 'Top Hat', finish: 'Polished Brass', glyph: '🎩' },
-  roadster: { label: 'Roadster', finish: 'Brushed Silver', glyph: '🏎️' },
-  battleship: { label: 'Battleship', finish: 'Anodized Steel', glyph: '🚢' },
-  scottie_dog: { label: 'Scottie Dog', finish: 'Warm Pewter', glyph: '🐕' },
-  thimble: { label: 'Thimble', finish: 'Champagne Steel', glyph: '🪡' },
-  wheelbarrow: { label: 'Wheelbarrow', finish: 'Antique Copper', glyph: '🛒' },
+  spider_man: {
+    label: 'Spider-Man',
+    finish: 'Crimson & Cobalt Web Suit',
+    glyph: '🕷️',
+    category: 'hero',
+    accent: '#ef4444',
+  },
+  iron_man: {
+    label: 'Iron Man',
+    finish: 'Crimson & Gold Mark Armor',
+    glyph: '🦾',
+    category: 'hero',
+    accent: '#f59e0b',
+  },
+  batman: {
+    label: 'Batman',
+    finish: 'Obsidian Dark Knight',
+    glyph: '🦇',
+    category: 'hero',
+    accent: '#eab308',
+  },
+  captain_america: {
+    label: 'Capt. America',
+    finish: 'Vibranium Shield Suit',
+    glyph: '🛡️',
+    category: 'hero',
+    accent: '#3b82f6',
+  },
+  thor: {
+    label: 'Thor',
+    finish: 'Asgardian Storm Armor',
+    glyph: '⚡',
+    category: 'hero',
+    accent: '#38bdf8',
+  },
+  hulk: {
+    label: 'Hulk',
+    finish: 'Gamma Emerald Titan',
+    glyph: '💪',
+    category: 'hero',
+    accent: '#22c55e',
+  },
+  black_panther: {
+    label: 'Black Panther',
+    finish: 'Wakandan Vibranium Weave',
+    glyph: '🐆',
+    category: 'hero',
+    accent: '#a855f7',
+  },
+  wonder_woman: {
+    label: 'Wonder Woman',
+    finish: 'Amazonian Gold Armor',
+    glyph: '⭐',
+    category: 'hero',
+    accent: '#f43f5e',
+  },
+  top_hat: { label: 'Top Hat', finish: 'Polished Brass', glyph: '🎩', category: 'classic' },
+  roadster: { label: 'Roadster', finish: 'Brushed Silver', glyph: '🏎️', category: 'classic' },
+  battleship: { label: 'Battleship', finish: 'Anodized Steel', glyph: '🚢', category: 'classic' },
+  scottie_dog: { label: 'Scottie Dog', finish: 'Warm Pewter', glyph: '🐕', category: 'classic' },
+  thimble: { label: 'Thimble', finish: 'Champagne Steel', glyph: '🪡', category: 'classic' },
+  wheelbarrow: { label: 'Wheelbarrow', finish: 'Antique Copper', glyph: '🛒', category: 'classic' },
   golden_crown: {
     label: 'Royal Crown',
     finish: '24K Sovereign Gold',
     glyph: '👑',
-    prestige: true,
-    unlockHint: 'Win 1 match',
+    category: 'luxury',
   },
   vintage_biplane: {
     label: 'Aviator Plane',
     finish: 'Chrome Titanium',
     glyph: '✈️',
-    prestige: true,
-    unlockHint: 'Play 3 matches',
+    category: 'luxury',
   },
   luxury_yacht: {
     label: 'Superyacht',
     finish: 'Pearl Platinum',
     glyph: '🛥️',
-    prestige: true,
-    unlockHint: 'Collect 2,000 lifetime rent',
+    category: 'luxury',
   },
   cyber_drone: {
     label: 'Cyber Drone',
     finish: 'Neon Obsidian',
     glyph: '🛸',
-    prestige: true,
-    unlockHint: 'Complete 3 trades',
+    category: 'luxury',
   },
 };
 

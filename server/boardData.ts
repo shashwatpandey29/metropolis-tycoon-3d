@@ -1,5 +1,16 @@
 import type { CardDefinition, ColorGroup, TileDefinition, TokenType } from './types.js';
 
+export const HERO_TOKENS: TokenType[] = [
+  'spider_man',
+  'iron_man',
+  'batman',
+  'captain_america',
+  'thor',
+  'hulk',
+  'black_panther',
+  'wonder_woman',
+];
+
 export const BASE_TOKENS: TokenType[] = [
   'top_hat',
   'roadster',
@@ -16,7 +27,7 @@ export const PRESTIGE_TOKENS: TokenType[] = [
   'cyber_drone',
 ];
 
-export const ALL_TOKENS: TokenType[] = [...BASE_TOKENS, ...PRESTIGE_TOKENS];
+export const ALL_TOKENS: TokenType[] = [...HERO_TOKENS, ...BASE_TOKENS, ...PRESTIGE_TOKENS];
 
 export const PLAYER_COLORS: string[] = [
   '#e0b44c', // Polished Brass Gold

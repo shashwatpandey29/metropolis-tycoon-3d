@@ -114,7 +114,8 @@ function makeTexture(
 ): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.anisotropy = Math.min(runtimeMaxAnisotropy, mobile ? 4 : 16);
+  // Full GPU-supported anisotropy (up to 16×) keeps tilted overview tiles razor-sharp on phones too
+  tex.anisotropy = Math.min(runtimeMaxAnisotropy, mobile ? 16 : 16);
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
   if (repeat > 1) {
@@ -294,10 +295,10 @@ function buildBrushedMetalMaps(mobile: boolean): {
 }
 
 /**
- * 3. Ultra-Crisp High-Contrast Board Print Surface (4096px Desktop / GPU-safe 2048px Mobile)
+ * 3. Ultra-Crisp High-Contrast Board Print Surface (up to 4096px GPU-clamped on both Desktop & Mobile)
  */
 function buildBoardPBR(mobile: boolean, theme: ClientWorldMapTheme): PBRMaterialMaps {
-  const desired = mobile ? 2048 : 4096;
+  const desired = 4096;
   const W = Math.min(desired, runtimeMaxTextureSize);
   const H = W;
   const S = W / 2048; // Scale factor relative to 2048 reference coordinates
@@ -470,9 +471,9 @@ function buildBoardPBR(mobile: boolean, theme: ClientWorldMapTheme): PBRMaterial
         ctx.fillRect(-wPx / 2, -dPx / 2 + bandH, wPx, 6);
       }
 
-      // Bold high-contrast street / tile title
+      // Bold high-contrast street / tile title (sized for crisp mobile overview readability)
       ctx.fillStyle = theme.palette.tileInk;
-      ctx.font = '900 26px system-ui, -apple-system, "Segoe UI", sans-serif';
+      ctx.font = '900 29px system-ui, -apple-system, "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
@@ -481,7 +482,7 @@ function buildBoardPBR(mobile: boolean, theme: ClientWorldMapTheme): PBRMaterial
       const textStartY =
         tile.type === 'property' ? -dPx / 2 + bandH + 40 : -dPx / 2 + 36;
       lines.forEach((line, idx) => {
-        ctx.fillText(line, 0, textStartY + idx * 29, wPx - 14);
+        ctx.fillText(line, 0, textStartY + idx * 31, wPx - 10);
       });
 
       // Bold, oversized, high-contrast center icons
@@ -504,23 +505,23 @@ function buildBoardPBR(mobile: boolean, theme: ClientWorldMapTheme): PBRMaterial
 
       // High-contrast tinted footer price band
       if (tile.price) {
-        ctx.fillStyle = 'rgba(28, 20, 13, 0.08)';
-        ctx.fillRect(-wPx / 2 + 4, dPx / 2 - 48, wPx - 8, 44);
+        ctx.fillStyle = 'rgba(28, 20, 13, 0.11)';
+        ctx.fillRect(-wPx / 2 + 4, dPx / 2 - 50, wPx - 8, 46);
         ctx.fillStyle = theme.palette.tileInk;
-        ctx.font = '900 30px system-ui, -apple-system, "Segoe UI", sans-serif';
-        ctx.fillText(`${cur}${tile.price}`, 0, dPx / 2 - 25, wPx - 12);
+        ctx.font = '900 33px system-ui, -apple-system, "Segoe UI", sans-serif';
+        ctx.fillText(`${cur}${tile.price}`, 0, dPx / 2 - 26, wPx - 10);
       } else if (tile.taxAmount) {
-        ctx.fillStyle = 'rgba(153, 27, 27, 0.14)';
-        ctx.fillRect(-wPx / 2 + 4, dPx / 2 - 48, wPx - 8, 44);
+        ctx.fillStyle = 'rgba(153, 27, 27, 0.16)';
+        ctx.fillRect(-wPx / 2 + 4, dPx / 2 - 50, wPx - 8, 46);
         ctx.fillStyle = '#991b1b';
-        ctx.font = '900 26px system-ui, -apple-system, "Segoe UI", sans-serif';
-        ctx.fillText(`PAY ${cur}${tile.taxAmount}`, 0, dPx / 2 - 25, wPx - 12);
+        ctx.font = '900 28px system-ui, -apple-system, "Segoe UI", sans-serif';
+        ctx.fillText(`PAY ${cur}${tile.taxAmount}`, 0, dPx / 2 - 26, wPx - 10);
       }
     }
 
     // Thick, crisp dark ink cell border for unmistakable tile grid definition
     ctx.strokeStyle = theme.palette.tileBorder;
-    ctx.lineWidth = 7;
+    ctx.lineWidth = 8;
     ctx.strokeRect(-wPx / 2, -dPx / 2, wPx, dPx);
 
     ctx.restore();

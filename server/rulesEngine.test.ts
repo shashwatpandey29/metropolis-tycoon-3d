@@ -431,4 +431,27 @@ describe('METROPOLIS TYCOON 3D — Humans-Only Richup.io Rules & GameRoom', () =
     assert.equal(roomB.state.auction, null);
     assert.equal(roomB.state.properties[6].ownerId, p2);
   });
+
+  it('unlocks all 18 3D pieces by default including Spider-Man, Iron Man, Batman, and Captain America', () => {
+    const room = new GameRoom('HERO01', createMockBroadcaster());
+    activeRooms.push(room);
+    assert.equal(room.state.settings.unlockAllTokens, true);
+
+    const p1 = room.joinPlayer('h1', 'Peter', 'spider_man');
+    const p2 = room.joinPlayer('h2', 'Tony', 'iron_man');
+    const p3 = room.joinPlayer('h3', 'Bruce', 'batman');
+    const p4 = room.joinPlayer('h4', 'Steve', 'captain_america');
+    assert.ok(p1.ok && p2.ok && p3.ok && p4.ok);
+    assert.equal(room.state.players[0].token, 'spider_man');
+    assert.equal(room.state.players[1].token, 'iron_man');
+    assert.equal(room.state.players[2].token, 'batman');
+    assert.equal(room.state.players[3].token, 'captain_america');
+
+    // Switching freely to Thor, Hulk, Black Panther, Wonder Woman, or Royal Crown works in lobby
+    assert.equal(room.selectToken(p1.payload.playerId, 'thor').ok, true);
+    assert.equal(room.selectToken(p2.payload.playerId, 'hulk').ok, true);
+    assert.equal(room.selectToken(p3.payload.playerId, 'black_panther').ok, true);
+    assert.equal(room.selectToken(p4.payload.playerId, 'wonder_woman').ok, true);
+    assert.equal(room.selectToken(p1.payload.playerId, 'golden_crown').ok, true);
+  });
 });
