@@ -12,7 +12,7 @@
     "dev": "concurrently -n SERVER,CLIENT -c yellow,cyan \"npm --workspace=server run dev\" \"npm --workspace=client run dev\"",
     "dev:server": "npm --workspace=server run dev",
     "dev:client": "npm --workspace=client run dev",
-    "build": "npm --workspace=server run build && npm --workspace=client run build",
+    "build": "npm --workspace=server run compile && npm --workspace=client run build",
     "typecheck": "npm --workspace=server run typecheck && npm --workspace=client run typecheck",
     "test": "npm --workspace=server run test",
     "start:server": "npm --workspace=server run start",
