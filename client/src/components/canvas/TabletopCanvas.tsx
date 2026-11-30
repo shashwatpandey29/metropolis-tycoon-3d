@@ -21,6 +21,7 @@ import { Board3D } from './Board3D';
 import { BuildingManager } from './BuildingManager';
 import { CameraRig } from './CameraRig';
 import { CardShowcase3D } from './CardShowcase3D';
+import { resetHeroTexturePack } from './heroTextures';
 import { PhysicsDice } from './PhysicsDice';
 import { PlayerTokensGroup } from './PlayerToken';
 import { TabletopEffects } from './TabletopEffects';
@@ -157,6 +158,7 @@ export default function TabletopCanvas() {
 
   const handleReloadCanvas = () => {
     resetBoardTextureBundle();
+    resetHeroTexturePack();
     setContextLost(false);
     setSceneReady(false);
     setCanvasKey((k) => k + 1);

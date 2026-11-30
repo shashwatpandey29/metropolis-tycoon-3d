@@ -3,8 +3,8 @@
 import { Award, BarChart3, Trophy, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef } from 'react';
 import { getClientTheme } from '../../network/mapThemes';
-import { TOKEN_META } from '../../network/types';
 import { useGameStore } from '../../network/useGameStore';
+import { TokenIcon } from './TokenIcon';
 
 interface SuperlativeAward {
   emoji: string;
@@ -315,13 +315,14 @@ export function VictoryAnalyticsModal() {
             <tbody className="divide-y divide-white/5">
               {ranked.map((p, idx) => {
                 const st = statsMap[p.id];
-                const meta = TOKEN_META[p.token];
                 return (
                   <tr key={p.id} className={p.isBankrupt ? 'opacity-50' : ''}>
                     <td className="px-3 py-2 font-semibold">
-                      <span className="mr-1.5 text-white/45">#{idx + 1}</span>
-                      <span className="mr-1">{meta.glyph}</span>
-                      <span style={{ color: p.color }}>{p.name}</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="text-white/45">#{idx + 1}</span>
+                        <TokenIcon token={p.token} size={20} />
+                        <span style={{ color: p.color }}>{p.name}</span>
+                      </span>
                       {gameState.winnerId === p.id && (
                         <Trophy
                           className="ml-1 inline h-3.5 w-3.5 text-amber-400"

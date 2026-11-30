@@ -34,6 +34,7 @@ import {
 } from '../../network/types';
 import { useGameStore } from '../../network/useGameStore';
 import { CopyButton } from './CopyButton';
+import { TokenIcon } from './TokenIcon';
 import { VoiceBar } from './VoiceBar';
 
 interface LobbyScreenProps {
@@ -297,10 +298,10 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
                         <div className="flex min-w-0 items-center gap-2.5">
                           <div className="relative">
                             <span
-                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 bg-black/55 text-lg"
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 bg-black/55"
                               style={{ borderColor: p.color }}
                             >
-                              {meta.glyph}
+                              <TokenIcon token={p.token} size={28} />
                             </span>
                             <span
                               className={`absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border border-black ${
@@ -415,7 +416,7 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
                                   : 'border-rose-400/25 bg-rose-950/20 text-amber-50/90 hover:border-amber-400/60'
                             }`}
                           >
-                            <span className="text-lg leading-none">{meta.glyph}</span>
+                            <TokenIcon token={tok} size={32} />
                             <span className="mt-1 truncate text-[10px] font-semibold">
                               {meta.label}
                             </span>
@@ -452,7 +453,7 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
                                     : 'border-white/10 bg-black/25 text-amber-100/80 hover:border-amber-400/50'
                             }`}
                           >
-                            <span className="text-lg leading-none">{meta.glyph}</span>
+                            <TokenIcon token={tok} size={32} />
                             <span className="mt-1 truncate text-[10px] font-semibold">
                               {meta.label}
                             </span>
@@ -837,10 +838,10 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
               {roomPreview.players.map((p, i) => (
                 <span
                   key={i}
-                  className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/40 px-2.5 py-0.5 text-xs font-semibold"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-black/40 px-2.5 py-0.5 text-xs font-semibold"
                   style={{ color: p.color }}
                 >
-                  {TOKEN_META[p.token].glyph} {p.name}
+                  <TokenIcon token={p.token} size={18} /> {p.name}
                 </span>
               ))}
             </div>
@@ -946,7 +947,7 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
                               : 'border-rose-400/25 bg-rose-950/20 text-white/85 hover:border-amber-400/60'
                           }`}
                         >
-                          <span className="text-lg leading-none">{meta.glyph}</span>
+                          <TokenIcon token={tok} size={34} />
                           <span className="mt-1 truncate text-[10px] font-semibold">
                             {meta.label}
                           </span>
@@ -977,7 +978,7 @@ export function LobbyScreen({ initialRoomCode = '' }: LobbyScreenProps) {
                                 : 'border-white/10 bg-black/25 text-white/75 hover:border-amber-400/40'
                           }`}
                         >
-                          <span className="text-lg leading-none">{meta.glyph}</span>
+                          <TokenIcon token={tok} size={34} />
                           <span className="mt-1 truncate text-[10px] font-semibold">
                             {meta.label}
                           </span>

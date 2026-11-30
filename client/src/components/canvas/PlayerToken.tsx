@@ -7,6 +7,7 @@ import { tabletopAudio } from '../../audio/tabletopAudio';
 import type { PlayerState, TokenType } from '../../network/types';
 import { useGameStore } from '../../network/useGameStore';
 import { getTokenSlotPosition, tokenWorldPositions } from './boardGeometry';
+import { getHeroTexturePack } from './heroTextures';
 import {
   createEmoteBubbleTexture,
   createPlayerBadgeTexture,
@@ -39,6 +40,7 @@ const TOKEN_FINISH: Record<
 
 function DieCastSculpture({ token }: { token: TokenType }) {
   const { brushedMetal, isMobile } = useMemo(() => getBoardTextureBundle(), []);
+  const heroTex = useMemo(() => getHeroTexturePack(), []);
   const finish = TOKEN_FINISH[token];
   const matProps = isMobile
     ? {
@@ -63,550 +65,325 @@ function DieCastSculpture({ token }: { token: TokenType }) {
   switch (token) {
     case 'spider_man':
       return (
-        <group position={[0, 0.05, 0]}>
-          {/* Crimson boots & cobalt blue legs */}
-          {[-0.052, 0.052].map((lx, i) => (
-            <group key={i} position={[lx, 0, 0]}>
-              <mesh position={[0, 0.04, 0.01]} castShadow>
-                <boxGeometry args={[0.068, 0.08, 0.088]} />
-                <meshStandardMaterial color="#dc2626" emissive="#991b1b" emissiveIntensity={0.22} roughness={0.35} />
-              </mesh>
-              <mesh position={[0, 0.115, 0]} castShadow>
-                <cylinderGeometry args={[0.036, 0.033, 0.09, 12]} />
-                <meshStandardMaterial color="#1d4ed8" emissive="#1e3a8a" emissiveIntensity={0.2} roughness={0.38} />
-              </mesh>
-            </group>
-          ))}
-          {/* Red-and-blue heroic torso */}
-          <mesh position={[0, 0.22, 0]} castShadow>
-            <boxGeometry args={[0.175, 0.145, 0.105]} />
-            <meshStandardMaterial color="#dc2626" emissive="#991b1b" emissiveIntensity={0.24} roughness={0.32} />
+        <group position={[0, 0.04, 0]}>
+          {/* Sculpted Red & Cobalt Blue Heroic Shoulder Bust */}
+          <mesh position={[0, 0.085, 0]} castShadow>
+            <cylinderGeometry args={[0.16, 0.19, 0.14, 24]} />
+            <meshStandardMaterial color="#1d4ed8" emissive="#1e3a8a" emissiveIntensity={0.22} roughness={0.34} />
           </mesh>
-          {/* Blue side ribs */}
-          {[-0.072, 0.072].map((sx, i) => (
-            <mesh key={i} position={[sx, 0.21, 0]}>
-              <boxGeometry args={[0.042, 0.115, 0.108]} />
-              <meshStandardMaterial color="#1d4ed8" emissive="#1e40af" emissiveIntensity={0.2} roughness={0.36} />
+          {/* Crimson Web-Suit Chest V-Panel */}
+          <mesh position={[0, 0.095, 0.042]} castShadow>
+            <boxGeometry args={[0.18, 0.13, 0.13]} />
+            <meshStandardMaterial color="#dc2626" emissive="#991b1b" emissiveIntensity={0.24} roughness={0.3} />
+          </mesh>
+          {/* Sculpted Black Spider Emblem on Chest */}
+          <mesh position={[0, 0.1, 0.112]}>
+            <octahedronGeometry args={[0.032, 0]} />
+            <meshStandardMaterial color="#09090b" roughness={0.3} />
+          </mesh>
+          {/* Bold Collector's Sculpted Spider-Man Masked Head (Webbed Red + Curved Teardrop Lenses!) */}
+          <group position={[0, 0.285, 0.01]} rotation={[-0.22, 0, 0]}>
+            <mesh rotation={[0, -Math.PI / 2, 0]} scale={[1.02, 1.18, 1.06]} castShadow>
+              <sphereGeometry args={[0.155, 28, 22]} />
+              <meshStandardMaterial
+                map={heroTex.spiderMask}
+                emissive="#ef4444"
+                emissiveIntensity={0.14}
+                roughness={0.28}
+                metalness={0.12}
+              />
             </mesh>
-          ))}
-          {/* Jet-black spider emblem on chest */}
-          <mesh position={[0, 0.23, 0.056]}>
-            <octahedronGeometry args={[0.028, 0]} />
-            <meshStandardMaterial color="#0f172a" roughness={0.4} />
-          </mesh>
-          {/* Action arms (blue upper, crimson gloves) */}
-          {[-0.118, 0.118].map((ax, i) => (
-            <group key={i} position={[ax, 0.225, 0.02]} rotation={[i === 0 ? -0.55 : 0.35, 0, i === 0 ? 0.25 : -0.25]}>
-              <mesh position={[0, 0.02, 0]} castShadow>
-                <cylinderGeometry args={[0.028, 0.026, 0.08, 10]} />
-                <meshStandardMaterial color="#1d4ed8" roughness={0.38} />
-              </mesh>
-              <mesh position={[0, -0.04, 0.015]} castShadow>
-                <cylinderGeometry args={[0.028, 0.026, 0.08, 10]} />
-                <meshStandardMaterial color="#dc2626" emissive="#991b1b" emissiveIntensity={0.2} roughness={0.32} />
-              </mesh>
-            </group>
-          ))}
-          {/* Masked crimson head */}
-          <mesh position={[0, 0.355, 0]} castShadow>
-            <sphereGeometry args={[0.088, 20, 16]} />
-            <meshStandardMaterial color="#ef4444" emissive="#b91c1c" emissiveIntensity={0.24} roughness={0.3} />
-          </mesh>
-          {/* Iconic large angled white Spider-Man lenses with crisp black rims */}
-          {[-1, 1].map((side) => (
-            <group key={side} position={[side * 0.036, 0.362, 0.072]} rotation={[0, side * 0.28, side * 0.26]}>
-              <mesh>
-                <boxGeometry args={[0.044, 0.032, 0.014]} />
-                <meshStandardMaterial color="#09090b" roughness={0.3} />
-              </mesh>
-              <mesh position={[0, 0, 0.004]}>
-                <boxGeometry args={[0.032, 0.02, 0.012]} />
-                <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={0.65} roughness={0.1} />
-              </mesh>
-            </group>
-          ))}
+          </group>
         </group>
       );
 
     case 'iron_man':
       return (
-        <group position={[0, 0.05, 0]}>
-          {/* Crimson & gold armored boots/legs */}
-          {[-0.055, 0.055].map((lx, i) => (
-            <group key={i} position={[lx, 0, 0]}>
-              <mesh position={[0, 0.045, 0.008]} castShadow>
-                <boxGeometry args={[0.072, 0.09, 0.09]} />
-                <meshStandardMaterial color="#b91c1c" metalness={0.72} roughness={0.22} emissive="#7f1d1d" emissiveIntensity={0.2} />
-              </mesh>
-              <mesh position={[0, 0.125, 0]} castShadow>
-                <cylinderGeometry args={[0.038, 0.034, 0.085, 12]} />
-                <meshStandardMaterial color="#facc15" metalness={0.82} roughness={0.18} emissive="#a16207" emissiveIntensity={0.18} />
-              </mesh>
-            </group>
-          ))}
-          {/* Crimson Mark armor torso */}
-          <mesh position={[0, 0.23, 0]} castShadow>
-            <boxGeometry args={[0.19, 0.15, 0.115]} />
-            <meshStandardMaterial color="#dc2626" metalness={0.76} roughness={0.2} emissive="#991b1b" emissiveIntensity={0.24} />
+        <group position={[0, 0.04, 0]}>
+          {/* Armored Mark 85 Crimson & Gold Shoulder Bust */}
+          <mesh position={[0, 0.09, 0]} castShadow>
+            <cylinderGeometry args={[0.17, 0.2, 0.15, 20]} />
+            <meshStandardMaterial color="#b91c1c" metalness={0.78} roughness={0.2} emissive="#7f1d1d" emissiveIntensity={0.22} />
           </mesh>
-          {/* Glowing Cyan Arc Reactor core */}
-          <mesh position={[0, 0.245, 0.061]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.034, 0.034, 0.014, 18]} />
-            <meshStandardMaterial color="#7dd3fc" emissive="#38bdf8" emissiveIntensity={1.6} roughness={0.1} />
-          </mesh>
-          {/* Gold shoulder pauldrons & armored arms */}
-          {[-0.125, 0.125].map((ax, i) => (
-            <group key={i} position={[ax, 0.24, 0]}>
-              <mesh position={[0, 0.04, 0]} castShadow>
-                <sphereGeometry args={[0.044, 12, 12]} />
-                <meshStandardMaterial color="#dc2626" metalness={0.78} roughness={0.2} />
-              </mesh>
-              <mesh position={[0, -0.025, 0.01]} castShadow>
-                <cylinderGeometry args={[0.03, 0.028, 0.11, 10]} />
-                <meshStandardMaterial color="#facc15" metalness={0.82} roughness={0.18} />
-              </mesh>
-              {/* Repulsor gauntlet */}
-              <mesh position={[0, -0.082, 0.02]}>
-                <sphereGeometry args={[0.028, 10, 10]} />
-                <meshStandardMaterial color="#dc2626" metalness={0.75} roughness={0.2} />
-              </mesh>
-            </group>
-          ))}
-          {/* Crimson Helmet */}
-          <mesh position={[0, 0.365, 0]} castShadow>
-            <boxGeometry args={[0.145, 0.148, 0.148]} />
-            <meshStandardMaterial color="#dc2626" metalness={0.78} roughness={0.18} emissive="#991b1b" emissiveIntensity={0.22} />
-          </mesh>
-          {/* Iconic Brushed-Gold Faceplate */}
-          <mesh position={[0, 0.36, 0.068]}>
-            <boxGeometry args={[0.112, 0.12, 0.028]} />
-            <meshStandardMaterial color="#fde047" metalness={0.85} roughness={0.16} emissive="#ca8a04" emissiveIntensity={0.2} />
-          </mesh>
-          {/* Glowing Cyan Visor Eye Slits */}
-          {[-0.03, 0.03].map((ex, i) => (
-            <mesh key={i} position={[ex, 0.376, 0.084]}>
-              <boxGeometry args={[0.034, 0.014, 0.008]} />
-              <meshStandardMaterial color="#e0f2fe" emissive="#38bdf8" emissiveIntensity={1.8} />
+          {/* Brushed-Gold Shoulder Pauldrons */}
+          {[-0.175, 0.175].map((px, i) => (
+            <mesh key={i} position={[px, 0.13, 0]} castShadow>
+              <sphereGeometry args={[0.068, 14, 12]} />
+              <meshStandardMaterial color="#facc15" metalness={0.85} roughness={0.16} emissive="#a16207" emissiveIntensity={0.2} />
             </mesh>
           ))}
+          {/* Glowing Electric-Cyan Chest Arc Reactor */}
+          <mesh position={[0, 0.1, 0.152]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.052, 0.052, 0.022, 20]} />
+            <meshStandardMaterial color="#e0f2fe" emissive="#38bdf8" emissiveIntensity={1.9} roughness={0.1} />
+          </mesh>
+          <mesh position={[0, 0.1, 0.158]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.044, 0.009, 8, 20]} />
+            <meshStandardMaterial color="#facc15" metalness={0.9} roughness={0.15} />
+          </mesh>
+          {/* Collector's Sculpted Iron Man Mark Helmet (Crimson + Brushed Gold Faceplate + Cyan Eyes) */}
+          <group position={[0, 0.295, 0.01]} rotation={[-0.22, 0, 0]}>
+            <mesh rotation={[0, -Math.PI / 2, 0]} scale={[1.0, 1.18, 1.08]} castShadow>
+              <sphereGeometry args={[0.152, 28, 22]} />
+              <meshStandardMaterial
+                map={heroTex.ironMask}
+                metalness={isMobile ? 0.35 : 0.72}
+                roughness={0.22}
+                emissive="#ffffff"
+                emissiveMap={heroTex.ironMask}
+                emissiveIntensity={0.18}
+              />
+            </mesh>
+          </group>
         </group>
       );
 
     case 'batman':
       return (
-        <group position={[0, 0.05, 0]}>
-          {/* Dark armored boots & legs */}
-          {[-0.052, 0.052].map((lx, i) => (
-            <mesh key={i} position={[lx, 0.08, 0]} castShadow>
-              <boxGeometry args={[0.068, 0.16, 0.084]} />
-              <meshStandardMaterial color="#1e293b" emissive="#0f172a" emissiveIntensity={0.25} metalness={0.45} roughness={0.38} />
+        <group position={[0, 0.04, 0]}>
+          {/* Dramatic Swept Scalloped Dark Knight Bat-Cape Wings */}
+          <mesh position={[0, 0.135, -0.09]} rotation={[0.25, 0, 0]} castShadow>
+            <boxGeometry args={[0.42, 0.25, 0.035]} />
+            <meshStandardMaterial color="#0f172a" emissive="#1e293b" emissiveIntensity={0.22} roughness={0.5} />
+          </mesh>
+          {/* Armored Graphite Chest Bust */}
+          <mesh position={[0, 0.09, 0]} castShadow>
+            <cylinderGeometry args={[0.165, 0.195, 0.15, 20]} />
+            <meshStandardMaterial color="#1e293b" emissive="#0f172a" emissiveIntensity={0.26} metalness={0.45} roughness={0.35} />
+          </mesh>
+          {/* Metallic Gold Oval Bat-Crest + Sculpted Bat Emblem */}
+          <mesh position={[0, 0.105, 0.152]} rotation={[Math.PI / 2, 0, 0]} scale={[1.35, 1, 0.78]}>
+            <cylinderGeometry args={[0.056, 0.056, 0.018, 20]} />
+            <meshStandardMaterial color="#facc15" emissive="#ca8a04" emissiveIntensity={0.4} metalness={0.75} roughness={0.2} />
+          </mesh>
+          <mesh position={[0, 0.105, 0.164]}>
+            <boxGeometry args={[0.092, 0.026, 0.008]} />
+            <meshStandardMaterial color="#09090b" roughness={0.25} />
+          </mesh>
+          <mesh position={[0, 0.108, 0.164]}>
+            <boxGeometry args={[0.028, 0.048, 0.008]} />
+            <meshStandardMaterial color="#09090b" roughness={0.25} />
+          </mesh>
+          {/* Collector's Sculpted Dark Knight Cowl with Tall Swept Bat-Ears & Glowing White Eyes */}
+          <group position={[0, 0.285, 0.01]} rotation={[-0.2, 0, 0]}>
+            <mesh rotation={[0, -Math.PI / 2, 0]} scale={[1.0, 1.14, 1.04]} castShadow>
+              <sphereGeometry args={[0.145, 26, 20]} />
+              <meshStandardMaterial
+                map={heroTex.batmanCowl}
+                metalness={0.38}
+                roughness={0.32}
+                emissive="#ffffff"
+                emissiveMap={heroTex.batmanCowl}
+                emissiveIntensity={0.2}
+              />
             </mesh>
-          ))}
-          {/* Metallic Gold Utility Belt */}
-          <mesh position={[0, 0.165, 0]} castShadow>
-            <boxGeometry args={[0.184, 0.036, 0.118]} />
-            <meshStandardMaterial color="#facc15" metalness={0.8} roughness={0.2} emissive="#a16207" emissiveIntensity={0.22} />
-          </mesh>
-          {/* Tactical Armored Chest */}
-          <mesh position={[0, 0.245, 0]} castShadow>
-            <boxGeometry args={[0.19, 0.135, 0.112]} />
-            <meshStandardMaterial color="#334155" emissive="#1e293b" emissiveIntensity={0.25} metalness={0.45} roughness={0.35} />
-          </mesh>
-          {/* Iconic Gold Bat-Crest Oval on Chest */}
-          <mesh position={[0, 0.255, 0.059]}>
-            <boxGeometry args={[0.088, 0.044, 0.01]} />
-            <meshStandardMaterial color="#facc15" emissive="#ca8a04" emissiveIntensity={0.32} metalness={0.7} roughness={0.22} />
-          </mesh>
-          <mesh position={[0, 0.255, 0.065]}>
-            <boxGeometry args={[0.064, 0.022, 0.008]} />
-            <meshStandardMaterial color="#09090b" roughness={0.3} />
-          </mesh>
-          {/* Swept Dark Knight Cape flaring behind */}
-          <mesh position={[0, 0.19, -0.095]} rotation={[0.28, 0, 0]} castShadow>
-            <boxGeometry args={[0.28, 0.29, 0.024]} />
-            <meshStandardMaterial color="#0f172a" emissive="#1e293b" emissiveIntensity={0.16} roughness={0.62} />
-          </mesh>
-          {/* Arms */}
-          {[-0.122, 0.122].map((ax, i) => (
-            <mesh key={i} position={[ax, 0.225, 0]} castShadow>
-              <boxGeometry args={[0.052, 0.145, 0.064]} />
-              <meshStandardMaterial color="#1e293b" metalness={0.45} roughness={0.38} />
-            </mesh>
-          ))}
-          {/* Armored Cowl Head + Jaw */}
-          <mesh position={[0, 0.365, 0]} castShadow>
-            <boxGeometry args={[0.14, 0.135, 0.14]} />
-            <meshStandardMaterial color="#1e293b" emissive="#0f172a" emissiveIntensity={0.28} metalness={0.45} roughness={0.32} />
-          </mesh>
-          <mesh position={[0, 0.328, 0.064]}>
-            <boxGeometry args={[0.082, 0.042, 0.024]} />
-            <meshStandardMaterial color="#f3cba5" roughness={0.55} />
-          </mesh>
-          {/* Tall Pointed Twin Bat-Ears */}
-          {[-0.052, 0.052].map((ex, i) => (
-            <mesh key={i} position={[ex, 0.47, -0.005]} castShadow>
-              <coneGeometry args={[0.026, 0.105, 4]} />
-              <meshStandardMaterial color="#1e293b" metalness={0.5} roughness={0.3} />
-            </mesh>
-          ))}
-          {/* Piercing Glowing White Eye Slits */}
-          {[-0.032, 0.032].map((ex, i) => (
-            <mesh key={i} position={[ex, 0.376, 0.074]}>
-              <boxGeometry args={[0.032, 0.014, 0.008]} />
-              <meshStandardMaterial color="#ffffff" emissive="#f8fafc" emissiveIntensity={1.6} />
-            </mesh>
-          ))}
+            {/* Tall Pointed Iconic Bat-Ears */}
+            {[-0.088, 0.088].map((ex, i) => (
+              <mesh key={i} position={[ex, 0.17, -0.02]} rotation={[-0.14, 0, i === 0 ? 0.14 : -0.14]} castShadow>
+                <coneGeometry args={[0.042, 0.185, 5]} />
+                <meshStandardMaterial color="#1e293b" emissive="#0f172a" emissiveIntensity={0.24} metalness={0.5} roughness={0.28} />
+              </mesh>
+            ))}
+          </group>
         </group>
       );
 
     case 'captain_america':
       return (
-        <group position={[0, 0.05, 0]}>
-          {/* Crimson boots & navy tactical legs */}
-          {[-0.052, 0.052].map((lx, i) => (
-            <group key={i} position={[lx, 0, 0]}>
-              <mesh position={[0, 0.045, 0.008]} castShadow>
-                <boxGeometry args={[0.068, 0.09, 0.088]} />
-                <meshStandardMaterial color="#dc2626" emissive="#991b1b" emissiveIntensity={0.2} roughness={0.35} />
-              </mesh>
-              <mesh position={[0, 0.125, 0]} castShadow>
-                <cylinderGeometry args={[0.036, 0.034, 0.085, 12]} />
-                <meshStandardMaterial color="#1d4ed8" emissive="#1e3a8a" emissiveIntensity={0.22} roughness={0.36} />
-              </mesh>
-            </group>
-          ))}
-          {/* Red-and-white belly stripes + Royal Blue Star Chest */}
-          <mesh position={[0, 0.185, 0]} castShadow>
-            <boxGeometry args={[0.175, 0.06, 0.108]} />
-            <meshStandardMaterial color="#f8fafc" roughness={0.35} />
+        <group position={[0, 0.04, 0]}>
+          {/* Royal Blue Tactical Pedestal Collar */}
+          <mesh position={[0, 0.065, -0.02]} castShadow>
+            <cylinderGeometry args={[0.14, 0.18, 0.1, 20]} />
+            <meshStandardMaterial color="#1d4ed8" emissive="#1e3a8a" emissiveIntensity={0.24} metalness={0.5} roughness={0.3} />
           </mesh>
-          {[-0.052, 0, 0.052].map((sx, i) => (
-            <mesh key={i} position={[sx, 0.185, 0.056]}>
-              <boxGeometry args={[0.024, 0.058, 0.008]} />
-              <meshStandardMaterial color="#dc2626" roughness={0.35} />
-            </mesh>
-          ))}
-          <mesh position={[0, 0.255, 0]} castShadow>
-            <boxGeometry args={[0.185, 0.092, 0.112]} />
-            <meshStandardMaterial color="#1d4ed8" emissive="#1e40af" emissiveIntensity={0.24} roughness={0.34} />
-          </mesh>
-          {/* Silver Chest Star */}
-          <mesh position={[0, 0.258, 0.06]} rotation={[0, 0, Math.PI / 4]}>
-            <boxGeometry args={[0.042, 0.042, 0.01]} />
-            <meshStandardMaterial color="#f8fafc" emissive="#ffffff" emissiveIntensity={0.45} metalness={0.6} roughness={0.2} />
-          </mesh>
-          {/* Right Arm + Crimson Glove */}
-          <mesh position={[-0.12, 0.22, 0]} castShadow>
-            <boxGeometry args={[0.05, 0.14, 0.058]} />
-            <meshStandardMaterial color="#1d4ed8" roughness={0.36} />
-          </mesh>
-          {/* Left Arm holding the Iconic Concentric Vibranium Shield! */}
-          <group position={[0.145, 0.22, 0.05]} rotation={[0, -0.45, 0]}>
-            {/* Outer Red Ring */}
+          {/* Iconic Oversized Curved 3D Vibranium Shield (Tilted Upward for Razor-Sharp Top & Side View!) */}
+          <group position={[0, 0.24, 0.02]} rotation={[-0.42, 0, 0]}>
+            {/* Silver Brushed Outer Rim */}
             <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
-              <cylinderGeometry args={[0.138, 0.138, 0.02, 24]} />
-              <meshStandardMaterial color="#dc2626" metalness={0.65} roughness={0.22} emissive="#991b1b" emissiveIntensity={0.2} />
+              <cylinderGeometry args={[0.238, 0.238, 0.028, 36]} />
+              <meshStandardMaterial color="#e2e8f0" metalness={0.85} roughness={0.18} />
             </mesh>
-            {/* White Ring */}
-            <mesh position={[0, 0, 0.006]} rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[0.106, 0.106, 0.018, 24]} />
-              <meshStandardMaterial color="#f8fafc" metalness={0.5} roughness={0.2} />
+            {/* Front Painted Concentric Red-White-Red-Blue + 5-Pointed Star Face */}
+            <mesh position={[0, 0, 0.016]} rotation={[0, 0, 0]} castShadow>
+              <circleGeometry args={[0.23, 36]} />
+              <meshStandardMaterial
+                map={heroTex.capShield}
+                metalness={isMobile ? 0.25 : 0.62}
+                roughness={0.22}
+                emissive="#ffffff"
+                emissiveMap={heroTex.capShield}
+                emissiveIntensity={0.22}
+              />
             </mesh>
-            {/* Inner Red Ring */}
-            <mesh position={[0, 0, 0.011]} rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[0.076, 0.076, 0.016, 24]} />
-              <meshStandardMaterial color="#dc2626" metalness={0.65} roughness={0.22} />
-            </mesh>
-            {/* Blue Star Core */}
-            <mesh position={[0, 0, 0.016]} rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[0.048, 0.048, 0.014, 20]} />
-              <meshStandardMaterial color="#1d4ed8" metalness={0.6} roughness={0.22} />
-            </mesh>
-            {/* Silver Star Center */}
-            <mesh position={[0, 0, 0.025]} rotation={[0, 0, Math.PI / 4]}>
-              <boxGeometry args={[0.034, 0.034, 0.008]} />
-              <meshStandardMaterial color="#ffffff" emissive="#e2e8f0" emissiveIntensity={0.7} metalness={0.8} roughness={0.15} />
+            {/* Back Painted Shield Face (so rotating camera around the board looks equally iconic!) */}
+            <mesh position={[0, 0, -0.016]} rotation={[0, Math.PI, 0]}>
+              <circleGeometry args={[0.23, 36]} />
+              <meshStandardMaterial
+                map={heroTex.capShield}
+                metalness={isMobile ? 0.25 : 0.62}
+                roughness={0.22}
+                emissive="#ffffff"
+                emissiveMap={heroTex.capShield}
+                emissiveIntensity={0.18}
+              />
             </mesh>
           </group>
-          {/* Helmeted Head with Silver Forehead Badge */}
-          <mesh position={[0, 0.365, 0]} castShadow>
-            <sphereGeometry args={[0.086, 18, 16]} />
-            <meshStandardMaterial color="#1d4ed8" emissive="#1e40af" emissiveIntensity={0.22} roughness={0.3} />
-          </mesh>
-          <mesh position={[0, 0.335, 0.068]}>
-            <boxGeometry args={[0.08, 0.042, 0.026]} />
-            <meshStandardMaterial color="#f3cba5" roughness={0.55} />
-          </mesh>
-          <mesh position={[0, 0.395, 0.078]}>
-            <boxGeometry args={[0.032, 0.034, 0.01]} />
-            <meshStandardMaterial color="#ffffff" emissive="#ffffff" emissiveIntensity={0.5} />
-          </mesh>
-          {/* Mini helmet wings */}
-          {[-0.09, 0.09].map((wx, i) => (
-            <mesh key={i} position={[wx, 0.382, -0.01]} rotation={[0, 0, i === 0 ? 0.35 : -0.35]}>
-              <boxGeometry args={[0.028, 0.048, 0.014]} />
-              <meshStandardMaterial color="#f8fafc" metalness={0.6} roughness={0.2} />
-            </mesh>
-          ))}
         </group>
       );
 
     case 'thor':
       return (
-        <group position={[0, 0.05, 0]}>
-          {/* Armored Asgardian legs */}
-          {[-0.052, 0.052].map((lx, i) => (
-            <mesh key={i} position={[lx, 0.085, 0]} castShadow>
-              <boxGeometry args={[0.068, 0.17, 0.082]} />
-              <meshStandardMaterial color="#334155" metalness={0.6} roughness={0.28} />
-            </mesh>
-          ))}
-          {/* Breastplate + 4 Silver Asgardian Discs */}
-          <mesh position={[0, 0.23, 0]} castShadow>
-            <boxGeometry args={[0.19, 0.145, 0.114]} />
-            <meshStandardMaterial color="#1e293b" metalness={0.65} roughness={0.26} />
+        <group position={[0, 0.04, 0]}>
+          {/* Flowing Crimson Asgardian Cape Pedestal */}
+          <mesh position={[0, 0.06, -0.02]} castShadow>
+            <cylinderGeometry args={[0.14, 0.19, 0.1, 20]} />
+            <meshStandardMaterial color="#dc2626" emissive="#991b1b" emissiveIntensity={0.26} roughness={0.45} />
           </mesh>
-          {[
-            [-0.048, 0.265],
-            [0.048, 0.265],
-            [-0.048, 0.205],
-            [0.048, 0.205],
-          ].map(([dx, dy], i) => (
-            <mesh key={i} position={[dx, dy, 0.06]} rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[0.022, 0.022, 0.01, 14]} />
-              <meshStandardMaterial color="#e2e8f0" metalness={0.88} roughness={0.16} emissive="#94a3b8" emissiveIntensity={0.2} />
+          {/* Iconic Sculpted Mjölnir Rising Heroically at an Angle with Norse Rune Glow */}
+          <group position={[0, 0.22, 0]} rotation={[0.2, 0, -0.32]}>
+            {/* Leather-wrapped grip handle + silver pommel */}
+            <mesh position={[0, -0.1, 0]} castShadow>
+              <cylinderGeometry args={[0.032, 0.036, 0.26, 14]} />
+              <meshStandardMaterial color="#78350f" roughness={0.55} />
             </mesh>
-          ))}
-          {/* Flowing Crimson Cape */}
-          <mesh position={[0, 0.19, -0.092]} rotation={[0.25, 0, 0]} castShadow>
-            <boxGeometry args={[0.25, 0.285, 0.026]} />
-            <meshStandardMaterial color="#dc2626" emissive="#991b1b" emissiveIntensity={0.26} roughness={0.5} />
-          </mesh>
-          {/* Left Arm */}
-          <mesh position={[-0.122, 0.225, 0]} castShadow>
-            <boxGeometry args={[0.05, 0.135, 0.058]} />
-            <meshStandardMaterial color="#e2e8f0" metalness={0.7} roughness={0.24} />
-          </mesh>
-          {/* Right Arm + Raised Mjölnir Storm Hammer */}
-          <group position={[0.135, 0.25, 0.04]} rotation={[-0.4, 0, -0.22]}>
-            <mesh position={[0, -0.02, 0]} castShadow>
-              <boxGeometry args={[0.05, 0.11, 0.055]} />
-              <meshStandardMaterial color="#e2e8f0" metalness={0.7} roughness={0.24} />
+            <mesh position={[0, -0.22, 0]}>
+              <sphereGeometry args={[0.046, 12, 12]} />
+              <meshStandardMaterial color="#e2e8f0" metalness={0.85} roughness={0.18} />
             </mesh>
-            {/* Hammer Handle */}
-            <mesh position={[0.01, 0.07, 0.02]}>
-              <cylinderGeometry args={[0.014, 0.014, 0.11, 8]} />
-              <meshStandardMaterial color="#78350f" roughness={0.5} />
+            {/* Massive Beveled Uru Metal Mjölnir Hammer Head */}
+            <mesh position={[0, 0.09, 0]} castShadow>
+              <boxGeometry args={[0.31, 0.175, 0.185]} />
+              <meshStandardMaterial
+                map={heroTex.thorHammer}
+                metalness={isMobile ? 0.35 : 0.78}
+                roughness={0.2}
+                emissive="#38bdf8"
+                emissiveMap={heroTex.thorHammer}
+                emissiveIntensity={0.32}
+              />
             </mesh>
-            {/* Glowing Storm-Charged Mjölnir Head */}
-            <mesh position={[0.01, 0.145, 0.02]} castShadow>
-              <boxGeometry args={[0.088, 0.066, 0.115]} />
-              <meshStandardMaterial color="#cbd5e1" metalness={0.85} roughness={0.16} emissive="#38bdf8" emissiveIntensity={0.55} />
+            {/* Crackling Storm-Blue Lightning Ring */}
+            <mesh position={[0, 0.09, 0]} rotation={[Math.PI / 2, 0.3, 0]}>
+              <torusGeometry args={[0.21, 0.012, 8, 24]} />
+              <meshStandardMaterial color="#7dd3fc" emissive="#38bdf8" emissiveIntensity={1.6} />
             </mesh>
           </group>
-          {/* Head + Golden Hair + Winged Silver Helmet */}
-          <mesh position={[0, 0.355, 0]} castShadow>
-            <sphereGeometry args={[0.082, 16, 14]} />
-            <meshStandardMaterial color="#f3cba5" roughness={0.5} />
-          </mesh>
-          <mesh position={[0, 0.335, -0.025]}>
-            <boxGeometry args={[0.13, 0.09, 0.095]} />
-            <meshStandardMaterial color="#eab308" roughness={0.45} />
-          </mesh>
-          <mesh position={[0, 0.39, 0]} castShadow>
-            <sphereGeometry args={[0.088, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
-            <meshStandardMaterial color="#e2e8f0" metalness={0.88} roughness={0.16} />
-          </mesh>
-          {/* Twin Valkyrie Helmet Wings */}
-          {[-0.105, 0.105].map((wx, i) => (
-            <mesh key={i} position={[wx, 0.43, -0.01]} rotation={[0, 0, i === 0 ? 0.45 : -0.45]} castShadow>
-              <boxGeometry args={[0.055, 0.115, 0.018]} />
-              <meshStandardMaterial color="#f8fafc" metalness={0.85} roughness={0.15} emissive="#bae6fd" emissiveIntensity={0.22} />
-            </mesh>
-          ))}
         </group>
       );
 
     case 'hulk':
       return (
-        <group position={[0, 0.05, 0]} scale={[1.08, 1.08, 1.08]}>
-          {/* Massive Emerald Legs & Feet */}
-          {[-0.064, 0.064].map((lx, i) => (
-            <mesh key={i} position={[lx, 0.065, 0.008]} castShadow>
-              <boxGeometry args={[0.088, 0.13, 0.105]} />
-              <meshStandardMaterial color="#22c55e" emissive="#15803d" emissiveIntensity={0.24} roughness={0.42} />
-            </mesh>
-          ))}
-          {/* Iconic Purple Tattered Battle Shorts */}
-          <mesh position={[0, 0.145, 0]} castShadow>
-            <boxGeometry args={[0.225, 0.082, 0.135]} />
-            <meshStandardMaterial color="#7e22ce" emissive="#581c87" emissiveIntensity={0.26} roughness={0.5} />
+        <group position={[0, 0.04, 0]}>
+          {/* Tattered Purple Collar Base */}
+          <mesh position={[0, 0.06, 0]} castShadow>
+            <cylinderGeometry args={[0.18, 0.21, 0.1, 20]} />
+            <meshStandardMaterial color="#7e22ce" emissive="#581c87" emissiveIntensity={0.28} roughness={0.48} />
           </mesh>
-          {/* Towering Broad Muscular Emerald Chest */}
-          <mesh position={[0, 0.25, 0]} castShadow>
-            <boxGeometry args={[0.255, 0.155, 0.145]} />
+          {/* Massive Muscular Gamma-Emerald Shoulders */}
+          <mesh position={[0, 0.14, 0]} castShadow>
+            <boxGeometry args={[0.32, 0.12, 0.18]} />
             <meshStandardMaterial color="#22c55e" emissive="#15803d" emissiveIntensity={0.24} roughness={0.4} />
           </mesh>
-          {/* Oversized Smashing Arms & Fists */}
-          {[-0.168, 0.168].map((ax, i) => (
-            <group key={i} position={[ax, 0.23, 0.025]} rotation={[-0.25, 0, i === 0 ? 0.16 : -0.16]}>
-              <mesh position={[0, 0.02, 0]} castShadow>
-                <boxGeometry args={[0.082, 0.14, 0.088]} />
-                <meshStandardMaterial color="#22c55e" emissive="#15803d" emissiveIntensity={0.22} roughness={0.42} />
-              </mesh>
-              <mesh position={[0, -0.075, 0.015]} castShadow>
-                <boxGeometry args={[0.095, 0.085, 0.095]} />
-                <meshStandardMaterial color="#16a34a" emissive="#15803d" emissiveIntensity={0.22} roughness={0.4} />
-              </mesh>
-            </group>
-          ))}
-          {/* Square Fierce Head & Wild Black Hair */}
-          <mesh position={[0, 0.375, 0.008]} castShadow>
-            <boxGeometry args={[0.132, 0.125, 0.128]} />
-            <meshStandardMaterial color="#22c55e" emissive="#15803d" emissiveIntensity={0.24} roughness={0.4} />
-          </mesh>
-          <mesh position={[0, 0.44, 0]} castShadow>
-            <boxGeometry args={[0.144, 0.048, 0.138]} />
-            <meshStandardMaterial color="#09090b" roughness={0.65} />
-          </mesh>
-          {/* Fierce Dark Brow & White Eyes */}
-          {[-0.03, 0.03].map((ex, i) => (
-            <mesh key={i} position={[ex, 0.388, 0.074]}>
-              <boxGeometry args={[0.026, 0.014, 0.008]} />
-              <meshStandardMaterial color="#ffffff" emissive="#dcfce7" emissiveIntensity={0.9} />
+          {/* Large Collector's Sculpted Roaring Hulk Head (Spiky Black Hair + Furrowed Brow + Gritted Teeth) */}
+          <group position={[-0.03, 0.295, 0.01]} rotation={[-0.22, 0, 0]}>
+            <mesh rotation={[0, -Math.PI / 2, 0]} scale={[1.08, 1.12, 1.04]} castShadow>
+              <sphereGeometry args={[0.15, 26, 20]} />
+              <meshStandardMaterial
+                map={heroTex.hulkFace}
+                emissive="#22c55e"
+                emissiveIntensity={0.14}
+                roughness={0.42}
+              />
             </mesh>
-          ))}
+          </group>
+          {/* Giant Smashing Gamma Fist Raised Beside Him */}
+          <mesh position={[0.17, 0.255, 0.05]} castShadow>
+            <dodecahedronGeometry args={[0.092, 0]} />
+            <meshStandardMaterial color="#22c55e" emissive="#15803d" emissiveIntensity={0.24} roughness={0.38} />
+          </mesh>
         </group>
       );
 
     case 'black_panther':
       return (
-        <group position={[0, 0.05, 0]}>
-          {/* Sleek Vibranium Legs */}
-          {[-0.048, 0.048].map((lx, i) => (
-            <mesh key={i} position={[lx, 0.085, 0]} castShadow>
-              <cylinderGeometry args={[0.036, 0.032, 0.17, 12]} />
-              <meshStandardMaterial color="#18181b" emissive="#27272a" emissiveIntensity={0.25} metalness={0.65} roughness={0.24} />
+        <group position={[0, 0.04, 0]}>
+          {/* Sleek Obsidian Vibranium Bust */}
+          <mesh position={[0, 0.085, 0]} castShadow>
+            <cylinderGeometry args={[0.16, 0.19, 0.14, 22]} />
+            <meshStandardMaterial color="#18181b" emissive="#3b0764" emissiveIntensity={0.32} metalness={0.68} roughness={0.24} />
+          </mesh>
+          {/* Iconic Ring of 7 Individual Sculpted Silver Panther Fangs around Collar */}
+          {[-0.65, -0.43, -0.21, 0, 0.21, 0.43, 0.65].map((ang, idx) => (
+            <mesh
+              key={idx}
+              position={[Math.sin(ang) * 0.155, 0.14, Math.cos(ang) * 0.155]}
+              rotation={[Math.PI + 0.3, ang, 0]}
+            >
+              <coneGeometry args={[0.022, 0.072, 4]} />
+              <meshStandardMaterial color="#f1f5f9" metalness={0.92} roughness={0.14} emissive="#cbd5e1" emissiveIntensity={0.35} />
             </mesh>
           ))}
-          {/* Kinetic-Charged Vibranium Torso */}
-          <mesh position={[0, 0.23, 0]} castShadow>
-            <boxGeometry args={[0.175, 0.145, 0.104]} />
-            <meshStandardMaterial color="#18181b" emissive="#3b0764" emissiveIntensity={0.28} metalness={0.68} roughness={0.22} />
-          </mesh>
-          {/* Glowing Purple Kinetic Energy Trim */}
-          <mesh position={[0, 0.23, 0.055]}>
-            <boxGeometry args={[0.125, 0.018, 0.01]} />
-            <meshStandardMaterial color="#d8b4fe" emissive="#a855f7" emissiveIntensity={1.6} />
-          </mesh>
-          {/* Iconic Silver Fang Necklace Collar */}
-          <mesh position={[0, 0.298, 0.004]} rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[0.072, 0.014, 10, 20]} />
-            <meshStandardMaterial color="#f1f5f9" metalness={0.9} roughness={0.15} emissive="#cbd5e1" emissiveIntensity={0.35} />
-          </mesh>
-          {/* Claws & Arms */}
-          {[-0.115, 0.115].map((ax, i) => (
-            <group key={i} position={[ax, 0.225, 0.015]}>
-              <mesh castShadow>
-                <cylinderGeometry args={[0.027, 0.025, 0.14, 10]} />
-                <meshStandardMaterial color="#18181b" metalness={0.65} roughness={0.24} />
+          {/* Collector's Wakandan Vibranium Panther Mask with Glowing Purple Tribal Lines */}
+          <group position={[0, 0.285, 0.01]} rotation={[-0.22, 0, 0]}>
+            <mesh rotation={[0, -Math.PI / 2, 0]} scale={[1.0, 1.12, 1.05]} castShadow>
+              <sphereGeometry args={[0.145, 26, 20]} />
+              <meshStandardMaterial
+                map={heroTex.pantherMask}
+                metalness={0.55}
+                roughness={0.24}
+                emissive="#c084fc"
+                emissiveMap={heroTex.pantherMask}
+                emissiveIntensity={0.38}
+              />
+            </mesh>
+            {/* Sharp Sculpted Panther Ears */}
+            {[-0.088, 0.088].map((ex, i) => (
+              <mesh key={i} position={[ex, 0.145, -0.015]} rotation={[-0.1, 0, i === 0 ? 0.22 : -0.22]} castShadow>
+                <coneGeometry args={[0.044, 0.115, 4]} />
+                <meshStandardMaterial color="#27272a" metalness={0.72} roughness={0.22} />
               </mesh>
-              <mesh position={[0, -0.078, 0.015]}>
-                <boxGeometry args={[0.032, 0.028, 0.02]} />
-                <meshStandardMaterial color="#e2e8f0" metalness={0.9} roughness={0.14} />
-              </mesh>
-            </group>
-          ))}
-          {/* Sleek Panther Mask Head + Cat Ears + Silver Slits */}
-          <mesh position={[0, 0.365, 0]} castShadow>
-            <sphereGeometry args={[0.084, 18, 16]} />
-            <meshStandardMaterial color="#18181b" emissive="#27272a" emissiveIntensity={0.25} metalness={0.68} roughness={0.2} />
-          </mesh>
-          {[-0.05, 0.05].map((ex, i) => (
-            <mesh key={i} position={[ex, 0.44, -0.005]} castShadow>
-              <coneGeometry args={[0.026, 0.068, 4]} />
-              <meshStandardMaterial color="#27272a" metalness={0.7} roughness={0.22} />
-            </mesh>
-          ))}
-          {[-0.032, 0.032].map((ex, i) => (
-            <mesh key={i} position={[ex, 0.372, 0.076]} rotation={[0, 0, i === 0 ? -0.18 : 0.18]}>
-              <boxGeometry args={[0.032, 0.014, 0.008]} />
-              <meshStandardMaterial color="#f8fafc" emissive="#c084fc" emissiveIntensity={1.5} />
-            </mesh>
-          ))}
+            ))}
+          </group>
         </group>
       );
 
     case 'wonder_woman':
       return (
-        <group position={[0, 0.05, 0]}>
-          {/* Crimson & Gold Boots */}
-          {[-0.048, 0.048].map((lx, i) => (
-            <group key={i} position={[lx, 0, 0]}>
-              <mesh position={[0, 0.05, 0.006]} castShadow>
-                <cylinderGeometry args={[0.034, 0.032, 0.1, 12]} />
-                <meshStandardMaterial color="#dc2626" emissive="#991b1b" emissiveIntensity={0.22} roughness={0.32} />
-              </mesh>
-              <mesh position={[0, 0.105, 0]}>
-                <cylinderGeometry args={[0.033, 0.033, 0.04, 12]} />
-                <meshStandardMaterial color="#f3cba5" roughness={0.5} />
-              </mesh>
-            </group>
-          ))}
-          {/* Royal Blue Amazon Battle Skirt */}
-          <mesh position={[0, 0.155, 0]} castShadow>
-            <cylinderGeometry args={[0.084, 0.115, 0.088, 16]} />
-            <meshStandardMaterial color="#1d4ed8" emissive="#1e3a8a" emissiveIntensity={0.24} roughness={0.38} />
+        <group position={[0, 0.04, 0]}>
+          {/* Glowing Golden Lasso of Truth Coiled Around Pedestal */}
+          <mesh position={[0, 0.06, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.185, 0.024, 10, 28]} />
+            <meshStandardMaterial color="#fde047" emissive="#facc15" emissiveIntensity={0.95} metalness={0.7} roughness={0.2} />
           </mesh>
-          {/* Golden Belt & Lasso Coil at Hip */}
-          <mesh position={[0, 0.198, 0]}>
-            <cylinderGeometry args={[0.086, 0.088, 0.022, 16]} />
-            <meshStandardMaterial color="#facc15" metalness={0.85} roughness={0.18} />
-          </mesh>
-          <mesh position={[0.095, 0.185, 0.025]} rotation={[0, Math.PI / 2, 0]}>
-            <torusGeometry args={[0.038, 0.01, 8, 16]} />
-            <meshStandardMaterial color="#fde047" emissive="#facc15" emissiveIntensity={0.9} metalness={0.7} roughness={0.2} />
-          </mesh>
-          {/* Crimson & Gold Armored Breastplate */}
-          <mesh position={[0, 0.255, 0]} castShadow>
-            <boxGeometry args={[0.165, 0.105, 0.1]} />
-            <meshStandardMaterial color="#e11d48" emissive="#9f1239" emissiveIntensity={0.24} metalness={0.45} roughness={0.28} />
-          </mesh>
-          <mesh position={[0, 0.282, 0.054]}>
-            <boxGeometry args={[0.135, 0.028, 0.01]} />
-            <meshStandardMaterial color="#facc15" metalness={0.88} roughness={0.16} emissive="#ca8a04" emissiveIntensity={0.25} />
-          </mesh>
-          {/* Arms with Silver Bracelets of Submission */}
-          {[-0.108, 0.108].map((ax, i) => (
-            <group key={i} position={[ax, 0.235, 0.01]}>
-              <mesh position={[0, 0.015, 0]}>
-                <cylinderGeometry args={[0.024, 0.022, 0.08, 10]} />
-                <meshStandardMaterial color="#f3cba5" roughness={0.5} />
-              </mesh>
-              <mesh position={[0, -0.04, 0]}>
-                <cylinderGeometry args={[0.027, 0.025, 0.05, 10]} />
-                <meshStandardMaterial color="#f1f5f9" metalness={0.9} roughness={0.14} />
-              </mesh>
-            </group>
-          ))}
-          {/* Head, Flowing Dark Hair & Golden Star Tiara */}
-          <mesh position={[0, 0.36, 0]} castShadow>
-            <sphereGeometry args={[0.08, 16, 14]} />
-            <meshStandardMaterial color="#f3cba5" roughness={0.5} />
-          </mesh>
-          <mesh position={[0, 0.34, -0.045]} castShadow>
-            <boxGeometry args={[0.148, 0.16, 0.075]} />
-            <meshStandardMaterial color="#18181b" roughness={0.6} />
-          </mesh>
-          {/* Golden Tiara Band + Red Star */}
-          <mesh position={[0, 0.402, 0.01]} rotation={[Math.PI / 2, 0, 0]}>
-            <torusGeometry args={[0.078, 0.014, 8, 20]} />
-            <meshStandardMaterial color="#fde047" metalness={0.88} roughness={0.15} emissive="#eab308" emissiveIntensity={0.35} />
-          </mesh>
-          <mesh position={[0, 0.415, 0.084]} rotation={[0, 0, Math.PI / 4]}>
-            <boxGeometry args={[0.026, 0.026, 0.01]} />
-            <meshStandardMaterial color="#ef4444" emissive="#ef4444" emissiveIntensity={0.8} />
-          </mesh>
+          {/* Iconic Amazonian Eagle Shield (Crimson & Royal Blue + Golden Tiara Star + Winged WW Emblem!) */}
+          <group position={[0, 0.245, 0.02]} rotation={[-0.4, 0, 0]}>
+            <mesh rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <cylinderGeometry args={[0.235, 0.235, 0.028, 36]} />
+              <meshStandardMaterial color="#facc15" metalness={0.85} roughness={0.18} />
+            </mesh>
+            <mesh position={[0, 0, 0.016]} castShadow>
+              <circleGeometry args={[0.228, 36]} />
+              <meshStandardMaterial
+                map={heroTex.wonderShield}
+                metalness={isMobile ? 0.25 : 0.6}
+                roughness={0.24}
+                emissive="#ffffff"
+                emissiveMap={heroTex.wonderShield}
+                emissiveIntensity={0.22}
+              />
+            </mesh>
+            <mesh position={[0, 0, -0.016]} rotation={[0, Math.PI, 0]}>
+              <circleGeometry args={[0.228, 36]} />
+              <meshStandardMaterial
+                map={heroTex.wonderShield}
+                metalness={isMobile ? 0.25 : 0.6}
+                roughness={0.24}
+                emissive="#ffffff"
+                emissiveMap={heroTex.wonderShield}
+                emissiveIntensity={0.18}
+              />
+            </mesh>
+          </group>
         </group>
       );
 

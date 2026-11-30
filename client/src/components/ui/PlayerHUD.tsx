@@ -28,6 +28,7 @@ import {
 } from '../../network/types';
 import { useGameStore } from '../../network/useGameStore';
 import { CopyButton } from './CopyButton';
+import { TokenIcon } from './TokenIcon';
 import { VoiceBar } from './VoiceBar';
 
 const EMOTES = ['🎩', '💰', '🔥', '😅', '👏', '😱', '🎲', '👑'];
@@ -365,10 +366,10 @@ export function PlayerHUD() {
                   </span>
                 )}
                 <div
-                  className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 bg-black/50 text-sm"
+                  className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 bg-black/50"
                   style={{ borderColor: p.color }}
                 >
-                  {meta.glyph}
+                  <TokenIcon token={p.token} size={22} />
                   <span
                     className={`absolute -right-0.5 -bottom-0.5 h-2 w-2 rounded-full border border-black ${
                       p.connected ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
@@ -434,10 +435,10 @@ export function PlayerHUD() {
               <div className="flex items-center justify-between gap-2">
                 <div className="flex min-w-0 items-center gap-2">
                   <div
-                    className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 bg-black/50 text-base"
+                    className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 bg-black/50"
                     style={{ borderColor: p.color }}
                   >
-                    {meta.glyph}
+                    <TokenIcon token={p.token} size={25} />
                     <span
                       title={p.connected ? 'Connected' : 'Reconnecting...'}
                       className={`absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border border-black ${
@@ -944,8 +945,8 @@ export function PlayerHUD() {
                     key={p.id}
                     className="flex items-center justify-between rounded-xl border border-white/10 bg-black/35 px-3.5 py-2 text-xs"
                   >
-                    <span className="font-semibold">
-                      #{idx + 1} {TOKEN_META[p.token].glyph} {p.name}
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      #{idx + 1} <TokenIcon token={p.token} size={18} /> {p.name}
                     </span>
                     <span className="font-mono font-bold text-amber-300">
                       {p.isBankrupt ? 'BANKRUPT' : `${cur}${p.netWorth.toLocaleString()}`}

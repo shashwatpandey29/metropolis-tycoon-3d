@@ -6,10 +6,10 @@ import { getThemedTile } from '../../network/mapThemes';
 import {
   COLOR_GROUP_HEX,
   COLOR_GROUP_TILES,
-  TOKEN_META,
   type TradeOffer,
 } from '../../network/types';
 import { useGameStore } from '../../network/useGameStore';
+import { TokenIcon } from './TokenIcon';
 
 export function TradeModal() {
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -274,7 +274,7 @@ export function TradeModal() {
                           : 'border-white/10 bg-black/30 text-white/70 hover:border-white/25'
                       }`}
                     >
-                      <span>{TOKEN_META[opp.token].glyph}</span>
+                      <TokenIcon token={opp.token} size={20} />
                       <span>{opp.name}</span>
                       <span className="font-mono text-[11px] text-emerald-300">${opp.cash}</span>
                     </button>
